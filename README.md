@@ -8,8 +8,22 @@ Use Microsoft 365 Copilot as an LLM backend for OpenAI-compatible coding agents 
 
 M365 Copilot uses a SignalR WebSocket protocol, not the OpenAI API. This project translates between the two:
 
-1. **Standalone proxy** — HTTP server with `/v1/chat/completions` and `/v1/models` endpoints. Works with any OpenAI-compatible client (pi, OpenClaw, etc.).
+1. **Standalone proxy** — HTTP server with `/v1/chat/completions`, `/v1/models` and `/v1/quota` endpoints. Works with any OpenAI-compatible client (pi, OpenClaw, etc.).
 2. **OpenClaw plugin** — Config generator + setup CLI for OpenClaw's provider system.
+
+### Allowances (`GET /v1/quota`)
+
+The counters the proxy has actually been told about, in one document and with no
+estimates: `priority_access` holds the daily and weekly turns left for each metered
+budget (Opus, Sonnet 5.5, GPT-6.1/6.2 Sol) as M365 reported them on the last turn that
+carried a `throttling.metering` block, `metered` is that block verbatim, and `exhausted`
+lists every budget that is used up right now with its reset time. A budget the map did
+not name is absent, a side it omitted is `null`, and before any turn has carried metering
+every field says `null` or is empty — a zero always means "M365 said zero".
+
+```sh
+curl -s http://127.0.0.1:4141/v1/quota
+```
 
 ### Tool calling
 
