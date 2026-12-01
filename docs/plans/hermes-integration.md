@@ -69,16 +69,16 @@ never recorded (S45). Everything needed to continue is in this file and the
 external `runtime/` folder.
 
 **State at this handoff**
-- Production: `m365-proxy-daily`, branch `daily`, deploy 15 `4aa7686`
-  (2026-12-01; later commits are plan documentation only), PID `64856` started
+- Production: `m365-proxy-daily`, branch `daily`, deploy 16 `85d53d1`
+  (2026-12-01; later commits are plan documentation only), PID `15548` started
   from that build, `/health` 200.
 - Deploy 15 merged upstream `fb80ac5` (144 commits) into `dev/integration` and
   then into `daily`; the earlier drift is closed. Deploy 14 (2026-11-22) stays
   recorded retroactively and has no rollback tag (S45).
-- `dev/integration` is level with `daily` at the merge base of deploy 15; it is
-  the branch for new work again.
-- `upstream/main` is fully merged at `fb80ac5` (PR #171, 2026-11-29): `daily`
-  is 149 commits ahead of it and 0 behind, as fetched at deploy 15.
+- `dev/integration` is level with `daily` through deploy 16; it is the branch
+  for new work again.
+- `upstream/main` is fully merged at `fb80ac5` (PR #171, 2026-11-29) and had
+  not moved at deploy 16: `daily` is ahead of it and 0 behind.
 - Production observations, 2026-11-13..2026-12-01: 424 requests, 157 cached
   `priority_access_exhausted` 429s (expected: the day quota resets at 00:00
   UTC), 81 upstream 502s of which 75 fall on 2026-11-18..2026-11-21 (S44),
@@ -86,29 +86,17 @@ external `runtime/` folder.
   `final_without_tool_after_recovery` (S43).
 
 **Next steps, in order**
-1. S43: the 2026-11-30 triple refusal. A full-mode request with six tools
-   answered "I can't modify or test the repository because the file and
-   command-execution tools described in the task are not available in this
-   runtime"; H53 detected it, both full-history recoveries in fresh
-   conversations returned the same refusal reworded, and the turn ended with
-   no tool call (`debug.log` 456957, 456968, 457019; observations
-   `82cd8993e026`). Both retries' chain of thought planned tool use
-   (task-observer, then ponytail), so the model reads the task as tool-driven
-   while judging the offered tools as different from the ones the task names.
-   Compare the offered tool names with the names the client prompt uses before
-   choosing a fix: a detector change cannot help when the belief is stable, and
-   naming the offered tools in the recovery prompt is the first candidate.
-   The debug log truncates prompts at 1000 chars and `M365_TRACE` is not
-   enabled in production, so the client prompt must be captured on isolated
-   4142 with the same client invocation. The 2026-11-30 run was an `onerig`
-   bench task against a toy repository (run `20261130-095026-7935`, six
-   tools, model `gpt-5.5-think-deeper`); its run directory is gone, so whether
-   the six tools included a shell cannot be settled from the artefacts and the
-   same harness invocation has to be replayed.
-2. Feature backlog stays the Phase 15 shortlist: Anthropic/Responses
+1. Feature backlog stays the Phase 15 shortlist: Anthropic/Responses
    compatibility, a quota endpoint fed by real observed counters, in-band
    streaming error classification, and expanded snapshot/delta fixtures. The
    user picks.
+2. Production observation trend after deploy 16: the `H53-missing` rule will
+   appear in `observations.jsonl` the first time a truthful refusal is answered
+   once; a scan of the next window shows whether the rule fires and whether
+   recovery counts drop.
+3. Open integration rows that no phase covers yet: S7 (success sentinel without
+   the requested calls), S8/S24 (parallel one-call claim), S38 (a continuation
+   turn that drops `browser_exec`).
 
 **How the work is run**
 - Roles: a supervisor plans, writes self-contained briefs, verifies evidence
@@ -188,6 +176,7 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 | S42, cached priority-access observation gap | COMPLETE, deployed (thirteenth deploy) | Early `priority_access_exhausted` 429s now record content-free `request`, `throttle`, and zero-remaining `priority_quota` observations without contacting M365. RED/GREEN regression, build, full Vitest, and core/proxy-lib TypeScript checks pass. External evidence: `runtime/reports/s42-red-test.txt`, `runtime/reports/s42-green-test.txt`, and `runtime/reports/s42-validation.txt`. |
 | Thirteenth production deploy (S42) | COMPLETE | 2026-11-13: tag `daily-backup-20261113` = `7983e8b`; upstream `main` unchanged; `dev/integration` merged `--no-ff` as `6c114d0`; install, build, full Vitest (521 passed, 6 skipped) and core/proxy-lib tsc pass; change present in `packages/proxy/.output`; 4141 restarted via scheduled task, PID 29996 -> 2072, `/health` 200, live chat OK. |
 | Deploy 14 (2026-11-22, recorded retroactively) | COMPLETE, undocumented at the time | `daily` reached `edf16d7` through PRs #70, #114, #115, #116 (ours), #141 (upstream log rotation) and #142-#144 plus their upstream wave (#134, #105, the rolling debug-log window), 198 commits beyond the thirteenth deploy. Production restarted at 2026-11-22 02:22:29 on that commit (PID 77252, `/health` 200). No Status row, no `daily-backup-20261122` tag and no Invariants update were made then (S45); the tag is deliberately not created retroactively, because it would misstate the rollback point, so `daily-backup-20261113` stays the newest. |
+| Deploy 16 (2026-12-01, S43 capability gate) | COMPLETE | `e599763` reads the capability a first-person refusal names and checks it against the request's tools; a shell also covers file reading and writing, so the Phase 11 T3 reply keeps its full recovery. When the named capability is really absent, the handler answers once with a prompt that names the offered tools, records rule `H53-missing`, and stops; `M365_NO_CAPABILITY_GATE=1` restores the old path. Three RED tests became GREEN (accurate refusal = 1 re-ask, the same refusal with a shell = the existing 2, missing file writing named on its own); full Vitest 1275 passed / 10 skipped / 0 failed and core+proxy-lib tsc pass. Live on isolated 127.0.0.1:4142 with the exact six-tool pi shape, the model called `ls` on turn 0 both times, so the refusal itself did not reproduce and the gate has unit coverage only. Tag `daily-backup-20261201b` = `85d53d1`; 4141 PID 64856 -> 15548, `/health` 200, live chat `DEPLOY16_OK`. |
 | Deploy 15 (2026-12-01, upstream 144 commits) | COMPLETE | Tag `daily-backup-20261201` = `5d10cfd`; `upstream/main` (`fb80ac5`, PR #171) merged into `dev/integration` as `563fc6f` (only `docs/hypotheses.md` conflicted: upstream §60-§67 first, our §46-§56 after); two merge defects fixed on top: `53f583e` reads a glued fence as two calls only when both names are shell tools (our S3/F1 split vs upstream's #139 `:::::write_file` rule, see S46) and `a30ef8b` makes the new cert tests path-neutral and strips a script shebang before the test transform (`scripts/chathub-tones.test.mjs` never loaded, S47). `dev/integration` merged `--no-ff` into `daily` as `4aa7686`; install, build, full Vitest (1272 passed, 10 skipped, 0 failed) and core/proxy-lib tsc pass; the bundle carries `M365_WORK_IQ` and the shell-only split; 4141 PID 77252 -> 64856, `/health` 200, live chat `DEPLOY15_OK`. |
 | Phase 17, Android automation | COMPLETE, A1-A5 PASS; MobileUse coordinate mismatch diagnosed | mobile-mcp passed element listing, Settings launch, one-level navigation, search input/result, and screenshot capture. MobileUse was inspected read-only and `.env` remained unchanged. Its Qwen3 parser does rescale 999x999 coordinates to the 2048x2732 device, but M365 renders the screenshot at 768x1024; treating that non-square image as normalized 999x999 produces the observed wrong Clock taps near (453,1116). Recommended client mapping uses the actual sent image dimensions: x/768*2048 and y/1024*2732, retaining 999 normalization only for backends that guarantee it. External evidence: `runtime/reports/phase17-summary.txt` and `runtime/reports/phase17-*`. Production 4141 was unchanged. |
 | Deploy 2026-11-10 (12) | COMPLETE | Phase 16: image input keeps original pixel coordinates (`c507a69`; 2048x2732 and 1024x768 markers returned at scale 1.0000), browser acceptance B1-B4 PASS; supervisor added a 15 s timeout and 20 MB cap to the new HTTP image fetch (`4aa05c9`); `upstream/main` had no new commits; `daily` merged as `f40715c`, pushed; backup tag `daily-backup-20261110`; build, tsc green, Vitest 520 passed, 0 failed; bundle checked; 4141 PID 57840 -> 29996, `/health` 200, live chat `DEPLOY12_OK`. |
@@ -213,12 +202,11 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 ## Invariants
 
 - Production checkout: `m365-proxy-daily`, branch `daily`, clean; the running
-  bundle was built at deploy 15 (`4aa7686`) and every commit after it touches
-  only this plan. Rollback tags: `daily-backup-20261201` = `5d10cfd` and
-  `daily-backup-20261113` = `7983e8b`. Parallel tool
+  bundle was built at deploy 16 (`85d53d1`) and every commit after it touches
+  only this plan. Rollback tags: `daily-backup-20261201b` = `85d53d1`,
+  `daily-backup-20261201` = `5d10cfd` and `daily-backup-20261113` = `7983e8b`. Parallel tool
   calls stay off unless `M365_PARALLEL_TOOLS=1`.
-- Production port 4141 runs PID `64856` (started 2026-12-01 on
-  `4aa7686`; it
+- Production port 4141 runs PID `15548` (deploy 16, started 2026-12-01; it
   changes on every restart, so read the current LISTENING PID and record it
   before a run) and returns HTTP 200.
 - Rollback tags for the earlier deploys run from `daily-backup-20261110`
@@ -680,7 +668,7 @@ worker harness or briefing issue, `model` = model behaviour only.
 | S40 | Phase 16 added proxy-side HTTP image fetching without a timeout or size limit; on the 0.0.0.0 production listener a slow or huge URL could stall or bloat the proxy | proxy | FIXED `4aa05c9` (15 s timeout, 20 MB cap) |
 | S41 | Worker and isolated agent stopped on a naming difference (AVD name vs adb serial) instead of verifying it; the supervisor brief named the serial, which made the stop look correct | worker | MITIGATED: briefs now say to verify ambiguity, pick the safest path, record it and continue; name devices by what the tool shows |
 | S42 | Production `priority_access_exhausted` 429s returned before contacting M365 were not written to `observations.jsonl` (last event 01:48, 429s at 02:10) | proxy | FIXED: the cached early-return path records `request`, `throttle`, and `priority_quota` with zero remaining before returning 429; RED/GREEN regression proves no M365 turn |
-| S43 | 2026-11-30: a full-mode request with six tools answered "I can't modify or test the repository because the file and command-execution tools described in the task are not available in this runtime"; both H53 full-history recoveries in fresh conversations returned the same refusal reworded and the turn ended with no tool call (`debug.log` 456957, 456968, 457019) | proxy / model | OPEN: the detector worked, so the gap is recovery and prompt agreement. Both retries' chain of thought planned tool use (task-observer, then ponytail) while the final text denied the tools, so the offered tool names must be compared with the names the client prompt uses before a fix is chosen |
+| S43 | 2026-11-30: a full-mode request with six tools answered "I can't modify or test the repository because the file and command-execution tools described in the task are not available in this runtime"; both H53 full-history recoveries returned the same refusal reworded and the turn ended with no tool call (`debug.log` 456957, 456968, 457019) | proxy | FIXED 2026-12-01 (`e599763`, deploy 16). The refusal was accurate: onerig's pi lane offers read/grep/find/ls/edit/write and no shell (captured in `onerig` `crates/onerig-core/tests/fixtures/pi/task.jsonl`), so two blind re-asks could only spend turns. `missingCapabilities()` now names the absent capability and the handler answers once with the offered tools |
 | S44 | 81 upstream 502s reached clients as `upstream_error`, 75 of them on 2026-11-18..2026-11-21; the proxy records only the status and logs no cause | integration / ops | OPEN: the burst predates deploy 14 and covers three days, so it is either upstream instability or an unlogged `session.run` failure. Capture the exception message before the next burst (`observe` keeps only the status) |
 | S45 | Deploy 14 (2026-11-22 02:22:29, 198 commits) shipped with no Status row, no `daily-backup-*` tag and no Invariants update | ops | FIXED 2026-12-01: recorded retroactively, `dev/integration` re-baselined, and deploy 15 took `daily-backup-20261201` before the merge |
 | S46 | The upstream #139 rule (a fence glued to the next opener, ``````write_file, is one unreadable call) and our adjacent-fence split (S3/F1: the same shape as two calls) disagreed on the same line; both hunks merged cleanly in text and the merged suite failed on `fenced.test.ts` | proxy | FIXED `53f583e`: the split now runs only when the open block and the glued opener both name a shell tool, so terminal calls keep the S3/F1 fix and a write or edit is asked about again instead of being guessed |
