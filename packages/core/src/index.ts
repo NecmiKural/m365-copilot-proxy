@@ -89,11 +89,21 @@ export {
   notePriorityAccessExhausted,
   activePriorityAccessExhaustion,
   resetPriorityAccessState,
+  listActivePriorityAccessExhaustions,
   DAILY_TURN_LIMIT_KEY,
   type MeteredBudget,
   type PriorityAccessExhaustion,
   type PriorityAccessWindow,
 } from "./priority-access.js";
+
+export {
+  noteMeteredAllowances,
+  quotaSnapshot,
+  resetQuotaState,
+  type PriorityAccessReading,
+  type QuotaExhaustion,
+  type QuotaSnapshot,
+} from "./quota.js";
 
 export {
   currentFramingVariant,
