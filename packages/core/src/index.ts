@@ -177,6 +177,7 @@ export {
   parseToolCalls,
   validateToolArguments,
   looksLikeConfabulation,
+  missingCapabilities,
   looksLikeHallucinatedCompletion,
   looksLikeRemoteArtifactCompletion,
   truncateAtFabricatedToolResponse,
