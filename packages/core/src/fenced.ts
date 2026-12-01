@@ -344,6 +344,9 @@ export interface FencedToolSpec {
   parameterTypes: Record<string, string[]>;
   /** Per-property descriptions rendered into the model-visible tool contract. */
   parameterDescriptions: Record<string, string>;
+  /** True when the tool runs shell commands. The adjacent-fence split below is
+   *  shell-only: a glued write or edit call is read or asked about, never guessed. */
+  shell?: boolean;
   /** Scalar params rendered as `key: value` header lines. */
   headerParams: string[];
   /** The free-form param carried as the fence body (mutually exclusive with editPair). */
@@ -368,6 +371,7 @@ export function deriveFencedSpec(tool: ToolDef): FencedToolSpec {
       description: CODE_MODE_SHELL_DESCRIPTION,
       parameterTypes: { input: ["string"] },
       parameterDescriptions: {},
+      shell: true,
       headerParams: [],
       bodyParam: "input",
       bodyLabel: "command",
@@ -377,6 +381,7 @@ export function deriveFencedSpec(tool: ToolDef): FencedToolSpec {
   const description = tool.function.description;
   const propsSchema = tool.function.parameters?.properties ?? {};
   const props = Object.keys(propsSchema);
+  const shell = SHELL_TOOL_NAME.test(name) || isCodeModeExecTool(tool);
 
   const parameterTypes = Object.fromEntries(
     Object.entries(propsSchema).map(([k, v]: any) => {
@@ -402,6 +407,7 @@ export function deriveFencedSpec(tool: ToolDef): FencedToolSpec {
       description,
       parameterTypes,
       parameterDescriptions,
+      shell,
       editPair: { search, replace },
       headerParams: props.filter((p) => p !== search && p !== replace),
     };
@@ -415,6 +421,7 @@ export function deriveFencedSpec(tool: ToolDef): FencedToolSpec {
     description,
     parameterTypes,
     parameterDescriptions,
+    shell,
     bodyParam,
     headerParams: props.filter((p) => p !== bodyParam),
   };
@@ -1343,7 +1350,7 @@ interface FenceScan {
  *  and the first tool fence opened anywhere in its body (`toolInside`): a
  *  native-call closer may end it or its nested tool fence (unclosedToolCall),
  *  and otherwise unreadableToolFence reports it. */
-function scanFences(text: string, isTool: (info: string) => boolean, from = 0, asBody: ReadonlySet<number> = new Set(), rescans = 0): FenceScan {
+function scanFences(text: string, isTool: (info: string) => boolean, from = 0, asBody: ReadonlySet<number> = new Set(), rescans = 0, shellNames: ReadonlySet<string> = new Set()): FenceScan {
   const blocks: FenceBlock[] = [];
   const stack: OpenFence[] = [];
   let open: { info: string; start: number; bodyStart: number; indent: number } | null = null;
@@ -1382,16 +1389,18 @@ function scanFences(text: string, isTool: (info: string) => boolean, from = 0, a
       const adjacent = line.match(new RegExp(
         `^([ \t]*)(${escapeRegExp(top.char)}{${top.len}})(${escapeRegExp(top.char)}{${top.len},})([A-Za-z0-9_.-]+)[ \t]*$`,
       ));
-      if (stack.length === 1 && adjacent && isTool(adjacent[4])) {
+      if (stack.length === 1 && adjacent && isTool(adjacent[4]) && shellNames.has(open.info) && shellNames.has(adjacent[4])) {
         const closeEnd = offset + adjacent[1].length + adjacent[2].length;
         blocks.push({ info: open.info, inner: body(open.bodyStart, offset - 1, open.indent), start: open.start, end: closeEnd });
         const nextStart = closeEnd;
-        const nextFence: FenceLine = {
+        const nextFence: OpenFence = {
           indent: 0,
           char: adjacent[3][0],
           len: adjacent[3].length,
           info: adjacent[4],
           bare: false,
+          start: nextStart,
+          bodyStart: lineEnd + 1,
         };
         open = { info: adjacent[4], start: nextStart, bodyStart: lineEnd + 1, indent: 0 };
         stack[0] = nextFence;
@@ -1442,10 +1451,10 @@ function scanFences(text: string, isTool: (info: string) => boolean, from = 0, a
     if (s.len > outer.len && !call) unmatched.push(s.start);
     else outer = s;
   }
-  if (unmatched.length > 0) return scanFences(text, isTool, from, new Set([...asBody, ...unmatched]), rescans + 1);
+  if (unmatched.length > 0) return scanFences(text, isTool, from, new Set([...asBody, ...unmatched]), rescans + 1, shellNames);
   if (open && glued && !openHeredoc(text.slice(open.bodyStart, Math.max(open.bodyStart, glued.bodyEnd)))) {
     blocks.push({ info: open.info, inner: body(open.bodyStart, glued.bodyEnd, open.indent), start: open.start, end: glued.end });
-    const rest = scanFences(text, isTool, glued.next, asBody, rescans);
+    const rest = scanFences(text, isTool, glued.next, asBody, rescans, shellNames);
     return { blocks: [...blocks, ...rest.blocks], unclosed: rest.unclosed };
   }
   if (!open) return { blocks, unclosed: null };
@@ -1923,12 +1932,23 @@ function restates(prev: ToolFence, next: ToolFence, gap: string): boolean {
   return shared / Math.max(1, new Set([...a, ...b]).size) >= RESTATED_SIMILARITY;
 }
 
+/** The info strings that name a shell tool in this request. */
+function shellSpecNames(specs: Map<string, FencedToolSpec>): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const [key, spec] of specs) {
+    if (!spec.shell) continue;
+    names.add(key);
+    names.add(spec.name);
+  }
+  return names;
+}
+
 /** The closed tool fences in `text`, in order, a restated call replacing the
  *  one it corrects (its span then covers both copies and the gap). */
 function toolFences(
   text: string,
   specs: Map<string, FencedToolSpec>,
-  scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined),
+  scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined, 0, new Set(), 0, shellSpecNames(specs)),
 ): ToolFence[] {
   const fences: ToolFence[] = [];
   for (const block of scan.blocks) {
@@ -1956,7 +1976,7 @@ export function parseFencedToolCalls(
 ): FencedParseResult {
   const calls: ParsedToolCall[] = [];
   let leftover = text;
-  const scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined);
+  const scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined, 0, new Set(), 0, shellSpecNames(specs));
 
   for (const fence of toolFences(text, specs, scan)) {
     calls.push(makeCall(fence.name, fence.args));
@@ -1983,7 +2003,7 @@ export function findFirstToolFence(
   text: string,
   specs: Map<string, FencedToolSpec>,
 ): { start: number; end: number } | null {
-  const scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined);
+  const scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined, 0, new Set(), 0, shellSpecNames(specs));
   const first = toolFences(text, specs, scan)[0];
   if (first) return { start: first.start, end: first.end };
   const open = unclosedToolCall(scan, specs, text.length);
@@ -2012,7 +2032,7 @@ export function unreadableToolFence(
   text: string,
   specs: Map<string, FencedToolSpec>,
 ): { name: string; reason: string } | null {
-  const scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined);
+  const scan = scanFences(text, (info) => resolveSpec(specs, info) !== undefined, 0, new Set(), 0, shellSpecNames(specs));
   let found: { name: string; reason: string } | null = null;
   for (const block of scan.blocks) {
     const spec = resolveSpec(specs, block.info);
