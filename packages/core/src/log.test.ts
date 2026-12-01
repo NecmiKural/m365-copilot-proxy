@@ -332,4 +332,36 @@ describe("reliability observations (M365_OBSERVATIONS_FILE)", () => {
     expect(readFileSync(`${observations}.1`, "utf8")).toBe("old-observations\n");
     expect(JSON.parse(readFileSync(observations, "utf8").trim()).kind).toBe("request");
   });
+
+  it("records the tool array's wire size as a number and never its text", async () => {
+    const observations = tempPath("observations-tools.ndjson");
+    const m = await load({
+      M365_OBSERVATIONS_FILE: observations,
+      M365_LOG_MAX_BYTES: undefined,
+    });
+
+    m.recordObservation({
+      kind: "request",
+      conversationId: "conv",
+      model: "model",
+      stream: false,
+      mode: "full",
+      tools: 2,
+      tools_chars: 1543,
+    });
+    m.recordObservation({
+      kind: "request",
+      conversationId: "conv",
+      model: "model",
+      stream: false,
+      mode: "full",
+      tools: 0,
+      tools_chars: 0,
+    });
+
+    const [withTools, without] = readFileSync(observations, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(withTools.tools_chars).toBe(1543);
+    expect(typeof withTools.tools_chars).toBe("number");
+    expect(without.tools_chars).toBe(0);
+  });
 });
