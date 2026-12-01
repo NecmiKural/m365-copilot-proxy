@@ -16,11 +16,10 @@ import {
 } from "./schemas.js";
 import {
   decodeJwt,
-  getScenarioForModel,
-  getStreamHubScenario,
   getToneForModel,
-  getTransport,
+  getTurnRouting,
   toneUsesWebSearch,
+  workIqEnabled,
   type CopilotStream,
   type CapturedImage,
 } from "./copilot.js";
@@ -620,9 +619,8 @@ export class CopilotSession {
     // the paid one only.
     // See getScenarioForModel / docs §5.
     const tone = getToneForModel(model);
-    const transport = getTransport();
+    const { transport, scenario, licenseType } = getTurnRouting(model);
     const streamHub = transport === "streamhub";
-    const { scenario, licenseType } = streamHub ? getStreamHubScenario() : getScenarioForModel(model);
     log.info(`Routing: tone=${tone}, scenario=${scenario}, licenseType=${licenseType}, transport=${transport}`);
 
     const params = streamHub
@@ -1218,7 +1216,9 @@ export class CopilotSession {
           isStartOfSession: isFirst,
           clientInfo,
           message: { ...message, locale: "en-us", clientInfo },
-          gpts: [{ id: "bizchat-as-gpt-scenario", source: "BuiltInAgents" }],
+          // The built-in BizChat entry is what the web client's Work IQ switch adds:
+          // with it M365 searches the user's work files on its own (§64 F182).
+          ...(workIqEnabled() ? { gpts: [{ id: "bizchat-as-gpt-scenario", source: "BuiltInAgents" }] } : {}),
           plugins: args.plugins ?? [],
           tone,
           disconnectBehavior: "continue",

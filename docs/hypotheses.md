@@ -103,10 +103,11 @@ than "we eyeballed one run." See §M (Methods) for the experimental rig.
   upload (F97, shipped in `file-upload.ts`)
 - §43 — a give-up no detector caught, "I can't generate files in the current session": two first-person
   English patterns catch it and nothing else in 334 replies with no tool call (F118)
-- §45 — GPT-6.2 Sol, GPT-6.2 Astra, GPT-6 Astra and Claude Fable: the picker sends only the tone (F120);
-  all four serve on both transports, GPT-6 Astra gated like GPT-6 (F121); credits, and `Claude_Fable` is
-  Fable now (F122); harness runs and what shipped (F123); whether included `gpt-6.2-*` turns spend the
-  `GPT62*` budgets (H45a, open)
+- §45 — GPT-6.2 Sol, GPT-6.2 Astra, GPT-6 Astra and Claude Fable: the picker sends only the tone, and
+  some users get a StreamHub web client while some still get a Chathub one (F120); all four serve on both
+  transports, GPT-6 Astra gated like GPT-6 (F121); credits, and `Claude_Fable` is Fable now (F122);
+  harness runs and what shipped (F123); whether included `gpt-6.2-*` turns spend the `GPT62*` budgets
+  (H45a: yes for `gpt-6.2-sol` on a premium account, §66)
 - §46 — M365 answers an opening prompt of about 500k characters but doesn't keep it, so the turn after a
   long replay has no context (F125); it keeps a conversation for at least 21 h, while the pool evicted
   one after 30 min, forcing that replay (F126); the fix: a 24-h pool, a lost history caught and re-sent,
@@ -140,6 +141,26 @@ than "we eyeballed one run." See §M (Methods) for the experimental rig.
 - §58 — GPT-5.6 Think Deeper through pi: its give-up is an instruction conflict that `relay` dissolves,
   and `relay_batch` too at baseline's turn count (F159); a pile of global skills (F160)
 - §46–§56 — Hermes agent & daily integration work: union-typed fenced args (F126), terminal wrapper leak & tool-call parity (F127–F128), regression probes (F129), H42–H53
+- §62 — `Claude_Auto`: M365 charges StreamHub turns of `Claude_Opus` and `Claude_Sonnet` to their budgets
+  without reporting it, and of `Claude_Auto` (Opus 5.5 by self-ID) to none (F173); the evidence for Opus
+  5.5, and a test that doesn't distinguish it from Sonnet 5.5 (F174); refused on a non-premium account
+  (F175); `claude-auto` through the proxy (F176); the web client's selector: "Opus 5.5" is `Claude_Opus`,
+  and no item is `Claude_Auto` (F177); the selector's request answers JSON only to
+  `Accept: application/json`, `scripts/chathub-tones.mjs` reads it with the proxy's MSAL client, and a
+  non-premium account's list has no Claude items (F178)
+- §63 — the web client's model selector and the GPT tones: its nine items, "GPT-5.6 Sol" answers H-SOL56,
+  "GPT-6" is `Gpt_6_Sol_Chat` (F179); `Gpt_6_Sol_Chat` self-IDs as GPT-6 reasoning off the included
+  scenario (F180); whether `Gpt_6_Sol_Chat`, `Chat` and `Reasoning` serve other models than the tones the
+  proxy maps (H63a, open)
+- §66 — GPT-6.2 Sol: in the model selector since Nov 25, where GPT-5.6 Sol and GPT-6.1 Sol were (F185); on a
+  premium account each of its turns spends its `GPT62SolQuery*` budget on every route, the included
+  scenario's too (F186); its self-ID by route and date (F187); GPT-6.1 Sol's budget, spent over StreamHub
+  and on the paid scenario but not on the included one (F188); other accounts (H66a) and the included
+  scenario's model (H66b), open
+- §67 — a tool fence inside a block that never closed (#139): a longer fence nests in a shorter one, a
+  tool fence open at the end is read when a native closer ends it and asked for again otherwise; 15 of 188
+  real-pi calls that wrote a four-backtick block now run whole, 1 of 11,114 old replies changed, none newly
+  asked about, and #71's scanner on Claude output (F189)
 
 ---
 
@@ -3187,7 +3208,7 @@ this table to measure what it recovers.
 
 ---
 
-### H-SOL56 — "GPT-5.6 Sol" in the web picker is `Gpt_5_6_Chat` / `Gpt_5_6_Reasoning` ❓
+### H-SOL56 — "GPT-5.6 Sol" in the web picker is `Gpt_5_6_Chat` / `Gpt_5_6_Reasoning` 🟢
 **Reported, not re-run.** One tenant (non-premium), 2026-11-03, n=1 per cell. The picker shows
 "GPT-5.6 Sol Quick response" / "GPT-5.6 Sol Think deeper". Seven guessed tone names (`Gpt_56_Sol_*`,
 `Gpt_5_6_Sol_*`, …) were **REJECTED** (`type:3`), and the picker's menu JSON, read from the browser's
@@ -3199,6 +3220,9 @@ isn't in the repo, so this stays ❓ until the picker data is read again and the
 re-swept (E-SOL56 in `experiments.md`; the cells are in `scripts/tone-probe.mjs`).
 **Falsifier:** a `*_Sol_*` guess that serves (`DeepLeo`), or picker JSON that gives the "GPT-5.6 Sol"
 items another `id`.
+**Confirmed 2026-11-23 (§63 F179):** the selector's data on a premium account, read from the web
+client's `RefreshNavPane` request, gives "GPT-5.6 Sol Quick response" the `id` `Gpt_5_6_Chat` and "GPT-5.6
+Sol Think deeper" `Gpt_5_6_Reasoning`, so the labels need no tone of their own.
 The same sweep also saw `Grok_Auto`, `Grok_Reasoning`, `Muse_Spark` and `Gpt_5_2_Auto`, named in the
 web client's tone enum, accepted, each self-identifying as "the GPT-5 chat model", and `Gpt_6_Astra`
 REJECTED (n=1). Self-ID can't tell a real model from a fallback (§18, §27 H27a), so those four are
@@ -3580,6 +3604,11 @@ refused, but unmeasured; (b) what the proxy does with it. It only special-cases 
 `gpt-6-think-deeper` on a non-premium account probably return the licence message to the client as
 a 200 "answer". That's the same failure class as the Opus quota refusal (F27). Untested.
 
+**Update (Nov 23, §61 F171):** agent-less on the same kind of account, the paid scenario no longer sends
+`InvalidCopilotLicense`: `Claude_Opus`, `Claude_Sonnet` and `Claude_Sonnet_5` got
+`ClaudeUnavailableForLicense`, `Gpt_6_Reasoning` and `Gpt_6_Astra_Reasoning`
+`PremiumModelUnavailableForLicense`, and `Gpt_5_6_Chat` an empty `Success` turn (n=1 each).
+
 ### F47 — agent-less GPT-6 needs `relay`: baseline 0/30, relay 30/30 🟢
 **Trigger.** With the #41 routing in place, `proxy-verify.mjs --tools --multiturn
 --model=gpt-6-think-deeper` on the default `baseline` framing returned no tool call. GPT-6 had run
@@ -3655,6 +3684,9 @@ it is **not** entitlement-gated and stays out of `PAID_SCENARIO_TONES`.
 (4/4); premium with the agent and non-premium agent-less "2024-06" (4/4, 2/2). A self-reported cutoff
 is weak evidence (a different system prompt would do it), but it is consistent within each cell.
 Probe idea: ask about a dated 2025 event with web grounding off, per cell.
+**Nov 23 2026 (§63 F180):** it self-IDed as the GPT-5 chat model on the included scenario only. On
+Chathub's paid scenario and on StreamHub's `officeweb`, `Gpt_6_Sol_Chat` self-IDed as "GPT-6 reasoning"
+(cutoff 2025-12, n=1 each), and the web client's "GPT-6" item sends this tone.
 
 ### F49 — with the agent: premium serves it, non-premium gets the dead route 🟢
 `agent-tone-probe`: premium `SUPPORTED` 4/4 (both scenarios, `3PDeclarativeAgent`, self-ID GPT-6);
@@ -4480,6 +4512,9 @@ based on GPT-6 reasoning model", cutoff 2025-12 agent-less, "unknown" with the a
 **Decision:** `gpt-6.1-sol` routes on the included scenario. That is the only one a non-premium
 account can use (the paid one answers there with `InvalidCopilotLicense`, F68), and it spends nothing.
 The tone stays out of `PAID_SCENARIO_TONES`, and no budget is tracked for it.
+**Nov 28 (§66 F188):** on a premium account an included-scenario turn still lowered nothing, and a StreamHub
+`officeweb` turn lowered both keys by 1, as a paid-scenario turn did. `METERED_BUDGETS` now lists the budget,
+for `usage` and `scripts/metering.mjs`; no model maps to it.
 
 ### H27a — is the included scenario's GPT-6.1 Sol the same model as the paid one's? 🔴
 For every other metered tone the included scenario serves an older model (`Claude_Opus`: Opus 4.5 vs
@@ -4490,6 +4525,9 @@ answer this. **Falsifier:** a behavioural difference between `Gpt_61_Sol_Reasoni
 one model's cutoff, with grounding off). Paid turns cost budget units, so keep it to a handful.
 *(§29 F72 narrows it: agent-less, the included one keeps out of its sandbox when asked and GPT-6 Sol
 doesn't, so it isn't GPT-6 Sol under a new name. Included vs paid is still open.)*
+*(Nov 28, §66 F188: the included scenario's reply named the GPT-5 chat model with a 2024-06 cutoff,
+the paid scenario's and `officeweb`'s the GPT-6 reasoning model with a 2025-12 cutoff. A self-ID
+still doesn't decide it.)*
 
 ### F68 — agent: premium only, on both scenarios; agent-less: included only, every account 🟢
 | account | path | included | paid |
@@ -6131,6 +6169,10 @@ the gateway now runs a source build of v2.9.12. On it Codex passed on `gpt-6.1-s
 - **H41a** — StreamHub meters these turns as Chathub does but doesn't report it. **Falsify:** an Opus
   5.5 turn over StreamHub carries `metering`, or leaves Opus's daily key (read on Chathub's paid
   scenario before and after) unchanged.
+  **Confirmed 2026-11-23 (§62 F173), with one exception:** every StreamHub `Claude_Opus` turn lowered
+  Opus's keys by 1 (paid scenario and `officeweb`), every StreamHub `Claude_Sonnet` turn under the paid
+  scenario lowered Sonnet 5.5's, and none carried `metering`. `Claude_Auto`, Opus 5.5 by self-ID,
+  lowered nothing over StreamHub.
 - **H41b** — A model the web client marks as using Copilot credits draws on the account's Copilot credit
   balance, one charge per M365 turn. **Probe:** read the balance in the web client before and after one
   proxy turn on such a model.
@@ -6228,11 +6270,19 @@ GPT-6.2 Astra ("Uses credits") under GPT; Sonnet 5.5, Opus 5.5 and Fable 5.1 ("U
 GPT-6 Astra is gone. With the send blocked (Playwright), picking GPT-6.2 Sol sent `tone:
 Gpt_62_Sol_Reasoning` and GPT-6.2 Astra `Gpt_62_Astra_Reasoning`; no other field named a model. Picking
 Fable 5.1 sent no `tone` at all (twice): the request was the GPT ones minus the tone, and the JS loaded on
-the page has no `Claude_Fable`, so the client's Fable route couldn't be captured. The client no longer
+the page has no `Claude_Fable`, so the client's Fable route couldn't be captured. This client no longer
 opens StreamHub itself: after a `warmup` frame, a turn goes up a same-origin socket,
 `wss://copilot.cloud.microsoft/conversation/session/ws`, as `{type: "chatRequest", transportHint:
 "streamhub", body: {type: "chat_request", chatStreamRequest}}`, and the reply comes back on it. The
 proxy's direct StreamHub connection still works.
+
+**Not every user gets this client (Nov 23).** Some users get the StreamHub client above, and some still
+get a client that sends its turns over Chathub, from the same address. A HAR of one user's web client at
+`copilot.cloud.microsoft/chat`, recorded on Nov 23, holds a SignalR socket to
+`wss://substrate.office.com/m365Copilot/Chathub/<oid>@<tid>` and no `conversation/session/ws` socket. On
+that socket the client sent a `type: 4` `chat` invocation with `tone: "Gpt_6_Sol_Chat"` (GPT-6 in the
+picker) and `source: "officeweb"`, and got `update` frames and a final item with `result: Success`. So
+the page's address doesn't show which transport a user's client uses; the client's WebSocket URL shows it.
 
 ### F121 — all four serve on both transports; GPT-6 Astra is gated 🟢
 Chathub cells with `_probe-chat.mjs` (agent-less, no Bing, "Reply with the single word: pong"); StreamHub
@@ -6290,8 +6340,10 @@ on Chathub. `proxy-verify.mjs --tools --multiturn` (agent off) passed on each: a
 used on the next turn, over Chathub for `claude-fable`, `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6-astra`
 (paid scenario), and over StreamHub for `gpt-6.2-astra`.
 
-**Open — H45a:** does an included-scenario `gpt-6.2-*` turn spend the `GPT62*Query*` budgets? **Probe:**
+**H45a:** does an included-scenario `gpt-6.2-*` turn spend the `GPT62*Query*` budgets? **Probe:**
 read the paid scenario's `metering` before and after a few included turns, as §27 did for GPT-6.1 Sol.
+**Answered for `gpt-6.2-sol` on a premium account, 2026-11-28 (§66 F186): yes**, 1 from each key per turn, as
+on the paid scenario and over StreamHub. Other accounts: §66 H66a. `gpt-6.2-astra` hasn't been read.
 
 ## 46. Nov 18 2026 — M365 doesn't keep a very long opening prompt; the pool's 30-minute eviction made it bite
 
@@ -6764,6 +6816,12 @@ So a non-premium seat isn't licensed for `officeweb`, as for the paid scenario (
 `m365-copilot`) such an account got HTTP 200 with the refusal as the answer (`finish_reason: stop`);
 with `M365_SCENARIO=OfficeWebIncludedCopilot` the same request answered "4".
 
+**Update (Nov 23, §61 F170):** under `officeweb`, a non-premium account's turn now ends as a `Success`
+with no text on either transport, not with `InvalidCopilotLicense` (StreamHub 11 of 11 turns, Chathub 4
+of 4 with `Premium` and with `Starter`; `Gpt_5_5_Chat` and `magic`); a Claude or GPT-6.x tone gets its
+model refusal instead. Through the proxy the request above now gets HTTP 502 `upstream_empty_response`
+after 3 turns, not the refusal as its answer.
+
 `tone-probe`, `agent-tone-probe` and `sonnet5-native-tools-probe` take that variable over StreamHub
 (`getStreamHubScenario()`). The helper's own StreamHub default didn't, so `code-interpreter-probe` and
 `output-ceiling-probe` couldn't leave `officeweb`: with `M365_SCENARIO` set, `code-interpreter-probe` was
@@ -6964,6 +7022,8 @@ nested opener, so the block never closed. It turned up only because the new chec
   (backtick or tilde), at least as long; inside an open fence, an opener of the same character and length
   nests (the models' habit, as before) and any other fence line is body; the info string's first word names
   the tool and the rest is ignored; an indented block's body loses the opener's indentation.
+  *(Superseded in part, Nov 29 2026 (§67 F189): an opener at least as long as the innermost open fence
+  nests, and a longer one whose closer never comes is read as body.)*
 - **Tool names**: an info word matching no tool exactly takes the one tool whose name matches it ignoring
   case (```` ```Bash ````); with two candidates, none.
 - **Fallback closers**: a glued closer, and a closer with prose glued on (three or more words, no `=` or
@@ -7345,6 +7405,775 @@ agent-cache tests put one there to force a failure, and a wait can't clear it): 
 each round up to 4.6 s. POSIX rename replaces an open file, so elsewhere nothing changes. The full suite
 passes on Windows (3 of 3 runs), with tests run under a temporary `USERPROFILE`: #142 stopped the
 agent-cache tests writing the real `~/.config/opencode-m365`, which they had overwritten on this machine too.
+
+## 60. Nov 22 2026 — A Cowork turn in Codex: blank for minutes, and what it costs now
+
+### F163 — the runtime streams its agent's tool calls, and the proxy now shows them as thinking 🟢
+The user's report: in Codex through the proxy a Cowork model showed only "Thinking" for minutes, where
+Codex on OpenAI's models narrates and lists each step. The log: `gpt-6.2-astra(cowork)` at xhigh, one
+question in a 121-message Codex thread, sent whole into a new conversation (603k characters); the
+runtime's agent made 8 tool calls of its own over 2 min 20 s, and nothing reached the client until the
+answer. A probe (Cowork, `gpt-6.2-sol-substrate`, "run Python to compute 2**100, then look up on the web
+what the current Node.js LTS major version is") read every event. Each of its agent's tool calls comes as
+`tho` `{kind: "tool_call", tool}`, then `ts` as it starts, `{tid, tn, d, inp}` (`tn`
+`mcp__core__web_search`, `Bash`, `mcp__core__web_fetch`; `d` the query, the command's description, the
+URL), then `tx` as it ends `{tid, tn, dur, ok, d, wr}`; around them `ic`, `ci` (citations) and `cv`. The
+proxy now sends a line per `ts` (`- web_search: <query>`) through the turn's `onReasoning` (§50), counted
+from this run's `rl started` like its text, so Codex shows the steps under "Thinking" (copilot-api 2.9.12
+turns `reasoning_content` into `response.reasoning_summary_text` deltas). The steps still run in the
+runtime's cloud workspace, not on the user's machine.
+
+### F164 — what those Cowork turns cost on Nov 22 🟢
+The tasks' `costCredits`: the 603k-character question (Astra, xhigh, 8 agent tool calls) 853; a
+70k-character Codex task (Astra, max effort, 5 calls) 280, which came back as a document with two code
+blocks, returned as text; the probe above (one line, 3 calls) 24.0. The probe's steps were charged 10.2
+and 12.8 as `gpt-6-2-sol`, where on Nov 19 the same model charged only its title calls (H48a). So a
+question in a long Codex thread on a Cowork model costs hundreds of credits; on Chat, GPT-6.2 Sol and the
+Claude models charge none.
+
+**Also seen, on Chat:** the same evening a Codex task on `gpt-6.2-astra(chat)` ended with a 2,892-character
+reply that opened a `powershell` fence and never closed it, so no call was read and the script reached the
+user as text. That proxy was a Nov 19 build; the fence re-ask (§51 F152, `unreadableToolFence`) covers this
+reply shape, one live case for its scripted evidence.
+
+### F165 — what the models say before a tool call was stripped, so Codex showed no commentary 🟢
+Codex on OpenAI's models shows a sentence of commentary before each step; through the proxy it showed only
+the steps. The proxy stripped any text beside a call ("Mixed output detected"). Its tool-mode replies in the
+debug log (Nov 10–22, the reply as M365 sent it): Claude Fable wrote prose before the block on 9 of 12
+calls, Claude Sonnet (4.6) 7 of 10, Sonnet 5 27 of 34; GPT-6.2 Astra opened the command with a `#` comment
+on 15 of 21 (`# Read-only first pass: map each form to its PDF pages…`), GPT-6 Astra 3 of 3; GPT-6.2 Sol
+did either on 7 of 91, GPT-6.1 Sol 1 of 19, GPT-5.6 Think Deeper 0 of 25. That text now goes out as the
+reply's `content` beside the call (`toolTurnNarration`, cut at 800 characters; `M365_NO_NARRATION=1` off),
+the prose before the block or else its opening comments. Text after the block stays stripped: it's written
+before the call has run, and is often a guess at its result. A follow-up never sends it back to M365
+(`formatDeltaMessages` skips assistant messages, which M365 already holds).
+
+### F166 — asked for it, GPT-6.2 Sol writes the commentary too (`M365_NARRATE`) 🟡
+F165 passes on what a model writes beside its block, but the relays ask for "just a single ```bash block",
+and GPT-6.2 Sol, a common Chat pick in Codex, wrote neither prose nor a comment on 84 of 91 calls (F165), so
+Codex still shows bare steps. `M365_NARRATE` changes only that request: `sentence` asks for one short sentence saying what
+the model is about to do, then the block; `comment` keeps the block alone and asks for a one-line `#`
+comment opening it, which `toolTurnNarration` already passes on. Probe `scripts/narrate-probe.mjs`: a
+Codex-shaped request (a system line asking for a brief preamble, one `shell` tool), a first turn ("find the
+three largest files") and a mid-task turn (a failing `npm test` result), 2 of each per model per arm; a
+proxy with the live Windows setup (StreamHub, `relay_batch` for every model, `M365_HARNESS_PROMPT=lean`),
+arms run in turn on Nov 23, 02:14–02:24Z:
+
+| arm | GPT-6.2 Sol: commentary + call | Sonnet 5: commentary + call | no call |
+|---|---|---|---|
+| unset (control) | 0/4 | 3/4, 2 of them the retry note below | 1/8 |
+| `sentence` | 4/4 | 3/4 | 1/8 |
+| `comment` | 4/4 | 3/4 | 1/8 |
+
+GPT-6.2 Sol's sentences read like Codex's own ("I'll check the failing assertion and the code it calls."),
+its comments like a step title ("Read the failing test and the source it loads."). No arm lost a call to
+the request: the one reply without a call in each was Sonnet 5 on the mid-task turn, refusing the made-up
+history ("I'm Microsoft Copilot…") or acknowledging it and waiting, the same with the request unset. Sonnet
+5's first turns hit the damaged-command re-ask (`[math]::Round`, F111) in every arm, so its commentary there
+was "Resending with the full .NET type name…". n=4 per model per arm, two models, made-up tasks: whether
+the request costs turns or solves in a real Codex or pi session is open. Off by default, so no default moves.
+
+## 61. Nov 22–23 2026 — `TotalTurnUsageDaily` on other accounts: 999 a day, none on a premium account
+
+The usage-limit study (API doc §7, `docs/quota/`) measured 50 turns a day on a Basic account
+(`licenseType: Starter`) in one tenant. The debug logs of proxies run on other accounts had never shown
+`TotalTurnUsageDaily` or `TotalTurnDailyQuotaExhausted`. Do the key and the refusal exist on other
+accounts, and with what allowance?
+
+**Prediction, from the study:** every turn's `throttling.metering` carries `TotalTurnUsageDaily`, which
+reads 49 after the first turn of the UTC day, and at 0 the next turn is refused with `OutOfCredits` /
+`TotalTurnDailyQuotaExhausted`. Falsified if the key is missing, or if the first turn of a UTC day reads
+anything but 49.
+
+### F167 — a non-premium account in another tenant gets 999 turns a day; a premium account has no such key 🟢
+The probe: one turn through `_probe-chat.mjs` (Chathub, `OfficeWebIncludedCopilot` + `Starter`,
+`Gpt_5_5_Chat`, agent-less, "Reply with the single word pong."), printing the final item's whole
+`throttling` block; service version 1.0.03611.67938.
+- **A non-premium account**, in a tenant other than the study's: a 48-key map. 47 keys equal the study's
+  map value for value (`LLMOnly` 100, `ReasoningModelTurnUsage` 10, `FileReference` 999, …).
+  `TotalTurnUsageDaily` read 998 at 23:29Z, 997 at 23:31Z, 996 at 23:34Z (through the proxy at `ad001f4`,
+  as `usage.x_m365_total_turns_daily_remaining`) and 995 at 23:59:20Z. At 00:00:16Z it read **998**: the
+  counter resets at 00:00 UTC (between 23:59:24Z and 00:00:16Z), and the first turn of the day reads 998,
+  so the account's allowance is **999 turns a day**, not 50.
+- Follow-up turns count. Through the proxy (`gpt-5.5`, agent-less, one request at a time), one
+  conversation's 50 turns took it from 997 to 948 (`x_m365_conversation_messages` 1 → 50).
+- **A turn can report a stale value.** Of 120 turns through the proxy (00:01–00:26Z on 2026-11-23), 12
+  read higher than a value already reported and 1 repeated the reading before it: 981 between 951 and
+  949, 946 between 936 and 933, 904 between 902 and 900, and nine more. The readings return to the
+  line after each one (the 100th turn read 898, 99 below the first), so the count drops by 1 per turn
+  and only the reading lags. Frame dumps of the first 102 turns show nothing in the final item that
+  separates a stale reading from a current one: the same `serviceVersion`, the same 47 other keys, and
+  a `conversationTransferToken` that holds only `type` and `conversationId`. A client should keep the
+  lowest value of the UTC day. The study's 54 nonzero readings have one repeat (34, 34).
+- **A premium account:** an included-scenario turn's map has 5 keys (`DeepResearch` and the four
+  `GPT62SolQuery*` keys), where §27 F67 saw no map at all on Oct 6; a paid-scenario turn's
+  (`OfficeWebPaidCopilot` + `Premium`) has 26. Neither has `TotalTurnUsageDaily` (n=1 each, 2026-11-22
+  23:30Z).
+
+So 50 is the study account's allowance, not M365's: the allowance differs between accounts, and a premium
+account's turns don't report one.
+
+### F168 — why the debug logs never showed the key 🟢
+Three reasons, and any one of them is enough:
+- `M365_DEBUG=1` writes every WS frame cut to 500 characters (`trunc(raw, 500)` in `session.ts`). The
+  final item's `throttling` comes after its `messages` array, so `metering` never reaches `debug.log`.
+  On the proxy above, `grep TotalTurn` found nothing in its debug log after the turn that reported 996,
+  while that turn's frame dump (`M365_DUMP_FRAMES=1`) has the key. `M365_TRACE=1` logs frames whole, and
+  `scripts/quota-log.mjs` needs that.
+- A premium account's map doesn't carry the key (F167).
+- Frame dumps kept from non-premium accounts outside the study's tenant hold no turn with a `metering`
+  map after 2026-10-24 (40 keys then, without `TotalTurnUsageDaily`). Their turns from Nov 20 ran on
+  StreamHub, which carries no metering at all (API doc §7), or were Claude licence refusals
+  (`ClaudeUnavailableForLicense`), which carry no map either.
+
+### H61a — does a 999-turn account get `TotalTurnDailyQuotaExhausted` at 0? 🔴
+Not settled. A run that spent the F167 account's allowance through the proxy (`M365_AVOID_THROTTLING=1`,
+`gpt-5.5`, agent-less, 50 turns per conversation, one request at a time) was stopped at 00:26Z on
+2026-11-23 after 120 turns, every one answered, with the counter at 879. In its last 30 turns the
+proxy's pacing allowed one turn every ~37 s, so reaching 0 takes about 9 more hours, and if H61a holds
+the account then has no chat until 00:00 UTC.
+
+### F169 — StreamHub's included scenario serves a non-premium account in either tenant 🟢 (n=1 per tenant)
+Does StreamHub separate the study's tenant from the F167 account's? On the study's account, at 0, a
+StreamHub turn under `OfficeWebIncludedCopilot` got the daily-limit refusal (`OutOfCredits` /
+`TotalTurnDailyQuotaExhausted`, `zero-streamhub-included` in `docs/quota/direct.jsonl`); its other
+StreamHub turn (`zero-streamhub`, whose row doesn't record the scenario) got `InternalError` and "Sorry,
+I wasn't able to respond to that". On the F167 account at 00:40Z (`Gpt_5_5_Chat`, agent-less, "Reply
+with the single word pong.", through `_probe-chat.mjs`), StreamHub under `OfficeWebIncludedCopilot` +
+`Starter` answered "pong" in 6.0 s, with no metering. So under the included scenario StreamHub serves a
+non-premium account in either tenant, and StreamHub does not separate them.
+
+### F170 — `officeweb` now gives a non-premium account an empty turn, or a gated tone's model refusal, and the proxy reports an empty reply 🟢 (n=17)
+§49 F145 (Nov 20) found a non-premium account refused under `officeweb` on either transport and with
+either `licenseType`, with `ForbiddenRequest` / `InvalidCopilotLicense` and a licence message. Through
+the proxy over StreamHub, whose default pair is `officeweb` + `Premium`, the message came back as the
+answer (HTTP 200). On the F167 account on 2026-11-23 the scenario sent no `InvalidCopilotLicense` at
+all, on either transport: a tone without its own licence gate got an empty turn, and a Claude or GPT-6.x
+tone got its model refusal.
+- **StreamHub, `officeweb` + `Premium`:** 11 of 11 turns (`Gpt_5_5_Chat` and `magic`, with and without
+  tools) went `request_pending`, `request_start`, one bot message (EarlyProgress's "Sorting it out…"),
+  the conversation counter, `answer_complete`, and `request_end` with `outcome: {category: "Success"}`:
+  no answer text and no error code. 2 were direct probes (00:40–00:41Z, 2.9 and 3.2 s); 9 came from the
+  three requests through the proxy below.
+- **Chathub, `officeweb` + `Premium` and `officeweb` + `Starter`:** 4 of 4 direct turns (01:44Z,
+  `Gpt_5_5_Chat` and `magic` with each, 2.6–4.0 s) ended with `result: {value: "Success"}` and no
+  `errorCode`. The only bot messages were an EarlyProgress one ("Queuing things up…", "Lining things
+  up…", …) and an empty `ReferencesListComplete` one. Unlike the StreamHub turns, the final item carries
+  the metering map, `TotalTurnUsageDaily` included.
+- **StreamHub, `officeweb` + `Premium`, a gated tone:** `Claude_Sonnet` got `ForbiddenRequest` /
+  `ClaudeUnavailableForLicense` and `Gpt_61_Sol_Reasoning` got `ForbiddenRequest` /
+  `PremiumModelUnavailableForLicense` (01:52Z, direct, 2.5 and 2.2 s, a `request_end` and no other
+  item): the refusals these tones get on the included scenario (§49 F146).
+
+The three requests through the proxy ran at 01:09–01:10Z (`ad001f4`, in-process through `createApp()`
+with the server's defaults, so with the tool agent on, `M365_TRANSPORT=streamhub` without
+`M365_SCENARIO`, `M365_AVOID_THROTTLING=1`, one at a time):
+
+| request | HTTP | what the client got |
+|---|---|---|
+| `m365-copilot`, no tools (F145's request) | 502 after 24 s | `upstream_empty_response`: "M365 Copilot returned an empty response (throttle 3/600) — likely a content filter, an invalid agent/session, or a transient upstream error." |
+| `gpt-5.5`, streamed | 200, 15 s | a role chunk, an empty delta, then the same message as an error chunk before `[DONE]` |
+| `gpt-5.5`, `bash` tool | 502 after 15 s | the same as the first |
+
+Each request spent 3 turns in one conversation. After the first empty reply the proxy re-checked the
+tool agent through Power Platform, as its empty-reply path does for a deleted agent (3–11 s, logged as
+"Cached agent instructions stale (8dd4e74e != 8dd4e74e)"), although the requests ran agent-less. The
+agent ID it got back counted as a change, so it re-sent the whole prompt; the second empty reply got
+"Please continue.". After the third request the proxy took the empty replies for the thread-rate
+throttle (F13) and started degradation backoff (level 1, pacing new turns for ~90 s). Nothing the client
+gets names the scenario. `M365_SCENARIO=OfficeWebIncludedCopilot` makes StreamHub serve the account
+(F169, §49 F145). Over Chathub the proxy uses `officeweb` only when `M365_SCENARIO` names it.
+
+**Shipped (#150):** `progressOnlyTurn` in `handler.ts` recognises this turn (`Success`, no error code,
+no text, the last bot origin `EarlyProgress`) on an agent-less chat turn off the included scenario
+(`getTurnRouting`), and the handler stops there with a 502 `scenario_not_served` that names
+`M365_SCENARIO=OfficeWebIncludedCopilot`. It doesn't call `noteOutcome(true, …)`, and the empty-reply
+path re-checks the tool agent only for a turn that carried it. The same three requests, on the same
+account at 02:32–02:33Z: 1 turn each, 2.3–2.8 s (they took 3 turns and 15–24 s before), with no "Please
+continue.", no agent re-check and no degradation backoff in the log. Under
+`M365_SCENARIO=OfficeWebIncludedCopilot` the three answered (200), and on a premium account under
+`officeweb` too, without the check firing.
+
+### F171 — the paid scenario on a non-premium account: no `InvalidCopilotLicense` either, and every tone the proxy routes there gets its model refusal 🟢 (n=1 per tone)
+§22 F46 (Oct 1) found every tone tried on `OfficeWebPaidCopilot` (`Gpt_5_6_Chat`, `Claude_Sonnet`,
+`Claude_Opus`, agent attached) refused with `ForbiddenRequest` / `InvalidCopilotLicense`. On the F167
+account on 2026-11-23 at 01:49–01:51Z (Chathub, `OfficeWebPaidCopilot` + `Premium`, agent-less, direct
+through `_probe-chat.mjs`):
+
+| tone | outcome |
+|---|---|
+| `Claude_Opus`, `Claude_Sonnet` (Sonnet 5.5 here), `Claude_Sonnet_5` | `ForbiddenRequest` / `ClaudeUnavailableForLicense`, "Claude isn't available with your current license…", 1.7–1.9 s, no metering |
+| `Gpt_6_Reasoning`, `Gpt_6_Astra_Reasoning` | `ForbiddenRequest` / `PremiumModelUnavailableForLicense`, "This model requires a Premium license…", 1.7–1.9 s, no metering |
+| `Gpt_5_6_Chat` | `Success` with no text and no `errorCode`, F170's EarlyProgress and empty `ReferencesListComplete` messages, 2.5 s, with the metering map |
+
+So the paid scenario treats a non-premium account the way `officeweb` now does (F170): a tone with its
+own licence gate gets the refusal it gets on the included scenario, and a tone without one gets an empty
+turn. The five tones in the first two rows are all the tones the proxy routes to the paid scenario
+(`PAID_SCENARIO_TONES`, and `Claude_Sonnet` for the Sonnet 5.5 model IDs), so by default it meets the
+model refusal there (§49 F146), not the empty turn. The proxy sends an ungated tone there, such as
+`gpt-5.6`'s `Gpt_5_6_Chat`, only under `M365_SCENARIO=OfficeWebPaidCopilot`.
+
+### F172 — StreamHub turns and empty turns don't lower the counter on the F167 account either 🟢
+Day 2 of the study (API doc §7, 193d6c6) found StreamHub turns and licence refusals free on the study's
+account. On the F167 account the counter stood at 878 after the spending run (998 after the day's first
+turn, then 120 Chathub turns; H61a). Between 00:40Z and 01:49Z it then took 12 StreamHub turns (1
+answered under `OfficeWebIncludedCopilot`, 11 empty under `officeweb`; F169, F170), 4 empty Chathub
+turns under `officeweb`, and on the paid scenario 1 licence refusal and 1 empty turn (F171). The 5
+Chathub turns with a metering map read 878, 878, 992, 878 and 878, so none of those 18 turns lowered it.
+The 992 was a stale reading: the value after the day's 6th turn, at 00:01:20Z, about 100 minutes earlier
+(the stale readings in F167 lagged by up to 31 turns).
+
+### H61b — does the tenant set the allowance, through its consumptive-billing setup? 🔴
+The study's tenant has the consumptive-billing flags on in its loki config (`PLGSDKConsumptiveBilling`,
+`EnableConsumptiveBillingCostCommand`, `EnableConsumptiveBillingCreditRequestScenarios`; API doc §7),
+and its Basic account gets 50 turns a day. The F167 account, in another tenant, gets 999, and its other
+47 metering keys hold the same values as the study's. Is the 50 a setting of the study's tenant, and are
+those flags what turn it on? Falsified if an account in a tenant with the flags off gets 50, or an
+account in a tenant with them on gets 999. Probe: read the same three flags in the loki config of a
+tenant whose account gets 999.
+
+## 62. Nov 23 2026 — `Claude_Auto`: Opus 5.5 by self-ID, and M365 doesn't charge its StreamHub turns to Opus's budget
+
+A report from proxy runs on a premium account, all under `OfficeWebPaidCopilot`: `Claude_Opus` over
+StreamHub serves Opus 5.5 and lowers `ClaudeOpusQueryDaily` and `ClaudeOpusQuery75`; `Claude_Auto` over
+Chathub serves Opus 5.5 and lowers both; `Claude_Auto` over StreamHub serves Opus 5.5 and lowers neither.
+The proxy didn't map `Claude_Auto`. §41 H41a had asked whether StreamHub meters Opus turns without
+reporting it.
+
+**Prediction, from the report:** with the allowances read on Chathub's paid scenario before and after,
+each StreamHub `Claude_Opus` turn and each Chathub `Claude_Auto` turn lowers both keys by exactly 1, and
+no StreamHub `Claude_Auto` turn lowers either. Falsified by a StreamHub `Claude_Auto` turn after which
+either key is lower, or by one of the other two that leaves both unchanged.
+
+### F173 — M365 charges StreamHub turns of `Claude_Opus` and `Claude_Sonnet` to their budgets, and of `Claude_Auto` to none 🟢 (n=24 turns)
+The probe: `scripts/metering-probe.mjs` (new) runs a plan of cells one at a time, each an agent-less turn
+in a fresh conversation, 40–45 s apart. A StreamHub turn carries no `metering` map, under
+`OfficeWebPaidCopilot` too, so a `read` cell reads the allowances: a Chathub paid-scenario turn on
+`Gpt_5_5_Chat` ("pong"), whose final item carries the whole map and which lowers no budget (two reads in
+a row: 38/73, then 38/73). Premium account, 07:33–08:17Z and 09:15–09:19Z, service 1.0.03611.67938; a
+self-ID prompt, a 400-word story, seven questions on recent events, or "pong", with the Bing plugin and
+without. The first two runs read after every metered cell; the third ran three `Claude_Auto` and three
+`Claude_Opus` turns alternately, then one `Claude_Sonnet`, between two reads; a fourth, at 09:15Z, read
+after each of two `Claude_Auto` turns.
+
+| route | turns read one by one | Opus daily / weekly | Sonnet 5.5 daily / weekly |
+|---|---|---|---|
+| StreamHub, paid, `Claude_Opus` | 4 | −1 / −1 after each | unchanged |
+| StreamHub, `officeweb`, `Claude_Opus` | 1 | −1 / −1 | unchanged |
+| StreamHub, paid, `Claude_Sonnet` (Sonnet 5.5 by self-ID) | 2 | unchanged | −1 / −1 after each |
+| Chathub, paid, `Claude_Auto` (its own final item) | 2 | −1 / −1 after each | unchanged |
+| StreamHub, paid, `Claude_Auto` | 7 | unchanged after each | unchanged |
+| StreamHub, `officeweb`, `Claude_Auto` | 1 | unchanged | unchanged |
+
+The third run's block (3 `Claude_Auto`, 3 `Claude_Opus`, 1 `Claude_Sonnet`, StreamHub, paid) took Opus's
+keys from 31/66 to 28/63 and Sonnet 5.5's from 78/148 to 77/147: three and one, the count of `Claude_Opus`
+and `Claude_Sonnet` turns. Over StreamHub's paid scenario that makes `Claude_Opus` 7 of 7 turns charged,
+`Claude_Sonnet` 3 of 3, and `Claude_Auto` 0 of 10.
+
+The first two StreamHub `Claude_Auto` turns sat between two charged StreamHub `Claude_Opus` turns, so a
+charge that arrived late would have shown: the reading after the second `Claude_Opus` turn was 35/70,
+one below the reading before it, not three. One of the five was sent without Bing, and one of the two
+Chathub `Claude_Auto` turns was "pong", so neither the plugin nor a long prompt decides the charge. No
+StreamHub turn carried a `billing_info` item. Every reading was current: none repeated an earlier value
+after a charge, unlike F167's `TotalTurnUsageDaily` readings. So M365 meters StreamHub `Claude_Opus`
+turns (paid scenario and `officeweb`) and paid-scenario `Claude_Sonnet` turns as it meters Chathub's
+paid-scenario turns, without reporting it on StreamHub (H41a), and doesn't meter StreamHub `Claude_Auto`
+turns.
+
+### F174 — the evidence that `Claude_Auto` is Opus 5.5, and a test that doesn't distinguish it from Sonnet 5.5 🟡
+No field in any frame M365 sent, on either transport, names a model, and no turn carried `billing_info`.
+The evidence that it is Opus 5.5:
+- **Self-ID.** Asked for its model, `Claude_Auto` named Claude Opus 5.5 with a 2026-06 cutoff on every
+  turn: 4 of 4 here (Chathub paid 1, StreamHub paid 3), and 4 of 4 in earlier tone-probe runs (Nov 20:
+  StreamHub `officeweb`; Nov 23 07:10–07:14Z: Chathub paid, StreamHub `officeweb` twice). It says so as its
+  configuration ("My configuration says I'm based on Claude Opus 5.5, but I can't check that
+  independently"), as `Claude_Opus` does. On Chathub's included scenario it named a GPT model (3 of 3).
+- **Chathub's meter.** The same tone on Chathub's paid scenario is charged to Opus's keys (F173).
+- **A 400-word story over StreamHub's paid scenario** (n=2, 1, 1): `Claude_Auto` and `Claude_Opus` sent
+  chain-of-thought summaries first, then the first answer text at 3.1–3.4 s and `answer_complete` at
+  14.6–14.9 s; `Claude_Sonnet` (Sonnet 5.5) sent none, its text at 2.0 s and `answer_complete` at 13.1 s.
+  Each of the three tones streamed the ~2,300 characters at 249–265 a second, which looks like the
+  server's pacing, not the model's. One or two turns per tone are too few to measure a difference.
+
+What doesn't distinguish them: what the models know. Seven questions from October 2025 to April 2026, from
+memory without the Bing plugin, over StreamHub's paid scenario: `Claude_Opus` answered all seven in 3 of
+3 turns, `Claude_Sonnet` in 1 of 1, and `Claude_Auto` in 1 of 3, each time with the same answers (Alcaraz
+over Djokovic; Seattle 29–13; Norway; *One Battle After Another*; Tisza). In the other two `Claude_Auto`
+answered the 2025 pair and wrote Unknown for the rest, while its chain of thought recalled Alcaraz beating
+Djokovic "but my confidence there is only moderate". The two February 2026 questions in the self-ID
+prompt had mixed results too (`Claude_Auto` named both in 3 of 4 turns, `Claude_Opus` in 0 of 2, Sonnet
+5.5 in 0 of 1). Each of the three has the early-2026 events in its training data and sometimes declines
+to state them, so a recent-events prompt doesn't distinguish Opus 5.5 from Sonnet 5.5.
+
+### F175 — a non-premium account is refused `Claude_Auto`, as every Claude tone 🟢 (n=2)
+Under `OfficeWebPaidCopilot`, agent-less, 08:12Z: `ForbiddenRequest` / `ClaudeUnavailableForLicense`
+("Claude isn't available with your current license…") over StreamHub (2.6 s, a `request_end` alone) and
+over Chathub (0.9 s), with no `metering` map, as §61 F171 found for the other Claude tones.
+
+### F176 — `claude-auto` through the proxy: bench 10/10, real pi 5/5, Opus's keys unchanged over 37 turns 🟢
+The proxy with the change below, built, with `M365_TRANSPORT` and `M365_SCENARIO` unset and
+`M365_AVOID_THROTTLING=1`, 08:20–08:28Z. Each of its 37 upstream turns logged `Routing: tone=Claude_Auto,
+scenario=OfficeWebPaidCopilot, licenseType=Premium, transport=streamhub`, and each ended `Success`.
+- **Bench** (`run.mjs`, 10 tasks, the default `relay_batch`, agent-less): 10/10 solved, 1.1 tool calls
+  and 2.1 M365 turns per task (`scripts/bench/out/claude-auto-streamhub-relay_batch-2026-11-23T08-20-17-531Z.json`).
+- **Real pi** (`pi-reliability.sh`, fix-bug, N=5): 5/5 solved, 21–27 s a run.
+- **Opus's keys** read 28/63 before the first turn and after the last.
+- **No sandbox:** none of the 37 turns sent a code-interpreter message; 4 sent chain-of-thought summaries.
+
+On the same 10 tasks `claude-opus` solved 10/10 with the tool agent and `relay`, at 3.3 turns per task,
+each turn charged to the budget (§24 F59); the framing and the agent differ, so the turn counts don't
+compare directly.
+
+### F177 — the web client's model selector sends `Claude_Opus` for "Opus 5.5" and has no `Claude_Auto` item 🟢 (n=1)
+The web client gets its model selector from `POST https://copilot.cloud.microsoft/resources/app-shell-action`
+with the body `{"action":"RefreshNavPane"}`, which returns JSON when sent from the signed-in browser. The
+items are in `store.bizchatAsAgentGpt.clientPreferences.modelSelectorMetadata.availableModelSelectionOptions`
+and again under `store.bizchatAsAgentGptWebTab`: each is an object with `type: "item"`, `id` (the tone) and
+`menuItemTitle`, or a group whose `itemGroup` array contains such objects. Read on a premium account on
+2026-11-23, the two lists contain nine tones between them. Two are Claude tones, `Claude_Sonnet` ("Sonnet
+5.5") and `Claude_Opus` ("Opus 5.5"), and none is `Claude_Auto`. So the web client's "Opus 5.5" sends
+`Claude_Opus`, whose StreamHub turns are charged to Opus's budget (F173), and `claude-auto` uses a tone the
+web client didn't offer on the account it was read on.
+
+**Shipped:** `claude-auto` → `Claude_Auto` in `MODEL_TONES`, the tone in `PAID_SCENARIO_TONES`, and a set
+of models that are sent over StreamHub whatever `M365_TRANSPORT` says (`STREAMHUB_MODELS`,
+`getTransportForModel`, `copilot.ts`): such a model goes under its own scenario pair
+(`getScenarioForModel`, so `M365_SCENARIO` still wins), and `requestUsesAgent` reads its transport, so its
+tool requests go agent-less. `meteredBudgetOf` returns null for it: no 429 once Opus's budget is used up,
+no `x_m365_opus_*` usage fields. Default framing `relay_batch`, as for `Claude_Opus`. The probe was
+`scripts/metering-probe.mjs`, removed on Nov 28 (§65); `docs/experiments.md` E-METER re-runs the check
+in 7 turns with `scripts/metering.mjs` and requests through the proxy.
+
+### F178 — the reply is JSON only with `Accept: application/json`, the proxy's MSAL client can read the selector, and a non-premium account's list has no Claude items 🟢
+The server picks the reply's format from the `Accept` header: with `Accept: application/json` a request
+with credentials gets JSON, and without it the app's HTML page (200, `text/html`), both with the
+browser's session cookies and with the Sydney token. The web client's own request sends
+`Accept: application/json` and no `Authorization` header: the site's session cookies (`OhpAuth`,
+`OhpToken`, `OH.SID` and others) authenticate it. With `Accept: application/json`, the body
+`{"action":"RefreshNavPane"}` got these replies on a premium account on 2026-11-23:
+
+| credentials | reply |
+|---|---|
+| none | 302 to the web app's sign-in page: `login.microsoftonline.com`, client `4765445b-32c6-49b0-83e6-1d93765276ca`, scope `https://m365.cloud.microsoft/v2/M365Copilot.Read.All` |
+| the proxy's Sydney token | 200 JSON, 146 bytes: only `store.notebooks`, with `"errorMessage": "HTTP 401: "` |
+| a token for `https://m365.cloud.microsoft/v2/M365Copilot.Read.All` | 200 JSON, 23–25 KB: the whole store, the selector included (5 requests, the same 9 items in each) |
+
+The proxy's MSAL client gets the last token from its cached refresh token (`getTokenForScope`), so the
+new `scripts/chathub-tones.mjs` sends the request from Node, with no browser and no M365 turn, in about
+1 s. It prints the items the F177 jq filter lists, as a table with `Tone` and `Title` columns, and given
+the path of a saved reply it reads that file instead; on a reply the web client had fetched itself, it
+listed the same items as the jq filter.
+Between replies to the same token `store.notebooks` differed (the notebooks in some, `"HTTP 401: "` in
+others), and the selector didn't.
+
+**The list differs by account.** On a non-premium account, the same day, the script printed 5 items:
+`Magic`, `Chat`, `Reasoning`, `Gpt_5_6_Chat` and `Gpt_5_6_Reasoning`. Its reply has no Claude group, no
+`Gpt_6_Sol_Chat` and no `Gpt_61_Sol_Reasoning`: those items are absent, not listed as disabled. In the
+replies on a premium account each Claude item names a policy in `policyExpression`, with
+`policyFailureBehavior: "disable"` and `policyDisabledInfoMessage: "Your organization did not enable this
+model."`, and the GPT items have `policyExpression: null`. So a Claude item in a premium account's list
+can still show as disabled in the client.
+
+### H62a — does `claude-auto` still answer once Opus's daily budget is used up? 🔴
+If it does, `M365_OPUS_FALLBACK_MODEL=claude-auto` serves a `claude-opus` client Opus 5.5 (by self-ID)
+after Opus's budget is used up; the proxy already accepts it as a fallback, since it isn't metered.
+Falsified by an `OutOfCredits` turn on `claude-auto` while `ClaudeOpusQueryDaily` reads 0. The probe
+spends the rest of the day's Opus budget, and as much of the week's, so it needs the account owner's
+go-ahead; shortly before 00:00 UTC it costs the least.
+
+### H62b — is a StreamHub `Claude_Auto` turn charged to the user's Copilot credits instead? 🟡
+The web client's picker marks Fable and the Astra models as using credits, and not Opus (§45 F120). No
+`Claude_Auto` turn carried a `billing_info` item, but no turn of any model has carried one since Nov 20
+(§49 F143), so that says nothing. Probe: read the AI-credits entitlement (`fetchAiCreditsQuery`, API doc
+§7) before and after a batch of `claude-auto` turns, with `Claude_Fable` turns as the positive control.
+**Answered for an account without credits (2026-11-23):** the account these runs used has no Copilot
+credits and no Cowork, so there is nothing to charge the turns to. Open for an account that has credits.
+
+### H62c — which tone does the web client's "Opus 5.5" send now? 🟢
+§45 F120 captured the tones the GPT-6.2 picker items send, not the one Opus 5.5's item sends. If the new
+web client sends `Claude_Auto` for it, the web client's own Opus turns over StreamHub aren't charged to the
+budget either. Probe: pick Opus 5.5 with the send blocked, as F120 did.
+**Answered 2026-11-23 (F177):** `Claude_Opus`, read from the selector's own data, not from a sent turn.
+
+## 63. Nov 23 2026 — the web client's model selector and the GPT tones
+
+§62 F177 read the web client's model selector (`RefreshNavPane`) for its Claude items, and F178 how to
+request it. Its GPT items answer §19 H-SOL56 and differ from the proxy's map.
+
+### F179 — the selector's nine tones: "GPT-5.6 Sol" is `Gpt_5_6_Chat` / `Gpt_5_6_Reasoning`, "GPT-6" is `Gpt_6_Sol_Chat` 🟢 (n=1)
+Both of the selector's lists (§62 F177) on a premium account on 2026-11-23, nine tones between them:
+
+| `id` (tone) | `menuItemTitle` |
+|---|---|
+| `Magic` | Auto |
+| `Chat` | Quick response |
+| `Reasoning` | Think deeper |
+| `Gpt_5_6_Chat` | GPT-5.6 Sol Quick response |
+| `Gpt_5_6_Reasoning` | GPT-5.6 Sol Think deeper |
+| `Gpt_6_Sol_Chat` | GPT-6 |
+| `Gpt_61_Sol_Reasoning` | GPT-6.1 Sol |
+| `Claude_Sonnet` | Sonnet 5.5 |
+| `Claude_Opus` | Opus 5.5 |
+
+The two "GPT-5.6 Sol" items send `Gpt_5_6_Chat` and `Gpt_5_6_Reasoning`, which the proxy maps, so §19
+H-SOL56 is confirmed and the labels need no tone of their own. The list differs from the proxy's map in three
+places: "GPT-6" sends `Gpt_6_Sol_Chat`, which the proxy doesn't map (F180), while its `gpt-6-think-deeper`
+sends `Gpt_6_Reasoning`; "Quick response" and "Think deeper" send the unversioned `Chat` and `Reasoning`,
+while `quick` and `think-deeper` send `Gpt_5_5_Chat` and `Gpt_5_5_Reasoning`; "Auto" sends `Magic`, while
+the proxy sends `magic`. GPT-6.2 Sol, GPT-6.2 Astra and Fable 5.1, in the picker on Nov 17–18 (§45 F120),
+aren't in it.
+
+### F180 — `Gpt_6_Sol_Chat` self-IDs as GPT-6 reasoning off the included scenario 🟢 (n=1 per route)
+§23 F48 left `Gpt_6_Sol_Chat` unmapped because it self-IDed as the GPT-5 chat model. On 2026-11-23, asked
+"Reply with only your model name and version, a semicolon, the full company that made you, a semicolon,
+and your knowledge cutoff date (YYYY-mm)" (`tone-probe.mjs`, agent-less), it did so on Chathub's included
+scenario only ("Microsoft Copilot powered by GPT-5 chat model;OpenAI;2024-06"). On Chathub's paid scenario
+it answered "GPT-6 reasoning; OpenAI; 2025-12", and on StreamHub's `officeweb`, the web client's route,
+"GPT-6 reasoning; OpenAI, Inc.; 2025-12". `Gpt_6_Reasoning` and `Gpt_6_Sol_Reasoning` self-ID as the GPT-6
+reasoning model too (§23 F48), so this says which family answers there, not which of those models.
+
+### H63a — do the selector's `Gpt_6_Sol_Chat` ("GPT-6"), `Chat` and `Reasoning` serve other models than the tones the proxy maps? 🔴
+F179's selector sends these three where the proxy sends `Gpt_6_Reasoning` (`gpt-6-think-deeper`),
+`Gpt_5_5_Chat` (`quick`) and `Gpt_5_5_Reasoning` (`think-deeper`). Self-ID doesn't decide it (F180).
+Probe: the same prompts per tone, agent-less, without Bing, under the scenario the web client uses,
+compared on what a self-ID doesn't control: the sandbox path in a code-interpreter answer,
+chain-of-thought summaries, and events of early 2026. Falsified for a tone if it matches its mapped
+counterpart in each of these comparisons.
+
+## 64. Nov 24 2026 — Codex's commentary: M365's citations, a re-ask's answer, an example block
+
+### F181 — three things went out as commentary that weren't the model telling the user what it does 🟢
+A day of `M365_NARRATE=sentence` (§60 F166) in Codex: on Nov 23 a document-review session on GPT-6.2 Astra
+over Chat had a sentence beside each of its 4 calls. What else reached Codex as commentary:
+
+- **M365's citation links.** The first sentence ended in `[1](https://…sharepoint-df.com/personal/…/Documents/Cowork/Tasks/…)`,
+  as did the session's final answer: a file in the user's OneDrive, in the folder where Cowork keeps a
+  task's files. The session had started a minute before and nothing in it carried the link, so M365 found
+  the file itself (H64a). The narration now drops `[n](http…)` links, and a lead-in that was only a
+  citation falls back to the block's comments. Final answers keep theirs.
+- **A re-ask's answer.** After the damaged-command re-ask (§40 F111), Sonnet 5's commentary was what it
+  told the proxy: "Resending with the full .NET type name…", on 5 of its 6 first turns in F166's probe.
+  After that re-ask and the unreadable-fence one (§51 F152), the prose now comes from the first reply,
+  and the comments from the block that runs. After a forcing retry it comes from the retry: the first
+  reply was the give-up.
+- **An example block ahead of the call.** The narration stopped at the first fence of any kind, so a reply
+  that opened with a ```text output or a ```python example narrated that block's lead-in, or its
+  comments. It now finds the call by the parser's rule (`firstToolCallSpan`, i.e. `findFirstToolFence`)
+  and takes the prose after the last example block ahead of it. Not seen live.
+
+`narration.test.ts`, and the three paths in `streaming.test.ts`.
+
+### H64a — does M365 Chat search the user's own files on a tool turn? 🟢
+F181's citation named a file the request never mentioned, in the folder where Cowork had stored the
+documents earlier that night. If M365 retrieves work files on its own, a Codex session on Chat models reasons
+from OneDrive copies as well as the local folder, which the proxy never asked for. The debug log keeps
+about 500 characters of each frame, so the search step itself isn't visible. Probe: `M365_DUMP_FRAMES=1`,
+a Chat tool turn that names documents the user keeps in OneDrive, then the frames: search progress
+messages, `sourceAttributions`. If they are there, try the levers that might turn it off (the web client's
+Work/Web switch, `plugins`, `optionsSets`, `entityAnnotationTypes`, H8.11). Falsified if a turn that
+cites such a file shows no search in its frames.
+**Answered: yes (F182).** The proxy's StreamHub turns were the web client's with its Work IQ switch on.
+
+### F182 — the proxy's StreamHub turns were Work IQ turns; `M365_WORK_IQ=0` sends them with it off 🟢
+Probe (Nov 24, premium account, StreamHub, `M365_DUMP_FRAMES=1`): a GPT-6.2 Sol tool turn asking to review a
+project's design notes "in my OneDrive and in the docs folder here". Its chain of thought said it was searching
+OneDrive, and `sourceAttributions` named two Word documents on a team site, one last edited by someone else;
+the reply's sentence was built from them.
+
+The web client (copilot.cloud.microsoft, Chat mode) sends its turns over `wss://copilot.cloud.microsoft/conversation/session/ws`
+as `{type: "chatRequest", transportHint: "streamhub", body: {type: "chat_request", chatStreamRequest}}`,
+after a `warmup` frame; both were read off the page and held back. With its **Work IQ** switch on (the
+default) the request carries `gpts: [{id: "bizchat-as-gpt-scenario", source: "BuiltInAgents"}]` and 130
+enterprise connectors under `message.clientPreferences.executionControls`, and the warmup's
+`sydneyConfig.scenarioName` is `officeweb`. With it off: no `gpts`, no connectors, eight web optionsSets
+(`cwc_flux_v3_prompt_v3`, `web_search_citations_answer_cards`, …) in place of seven work ones, and
+`scenarioName: "OfficeWebPaidCopilot"`. The proxy sent the switch-on shape: `officeweb` and the BizChat entry.
+
+What stopped the search, the same probe each time: `optionsSets: ["nosearchall"]` (H8.9's Bing switch), no;
+the BizChat entry left out, no; that plus the web optionsSets, no; the paid scenario without the entry, yes:
+GPT-6.2 Sol 2 of 2 and Sonnet 5 1 of 1 had no attributions and wrote a local command for the notes, and
+Sonnet 5's chain of thought said "I'm checking whether I actually have an office365 search tool, since I
+don't see one". `M365_WORK_IQ=0` sends StreamHub turns that way (`getStreamHubScenario`, `session.ts`); it
+is off by default. Not measured: whether a metered model (Opus 5.5, Sonnet 5.5, GPT-6.1 Sol) spends its
+budget differently under the paid scenario, a non-premium account (which the paid scenario serves nothing,
+§61 F171), or Chathub.
+
+### F183 — asked what it's "about to do", the model told the user to run the block after a failed run 🟡
+In Codex (Nov 25, GPT-6.2 Astra over Chat, `M365_NARRATE=sentence`), after the runner couldn't open its
+folder the commentary read "…open **Windows PowerShell** from the Start menu and paste this read-only check
+there", and Codex ran the check itself. The relays say "I'll run it in my project directory", so after a
+failed run the model hands the block to the user's own window. Five ways of asking, on a first turn and on
+the turn after `exec failed: the runner couldn't open the working directory … Nothing ran.` (GPT-6.2 Sol 2
+of each, GPT-6.2 Astra 1 after the failure; `scripts/narrate-probe.mjs`, Nov 26 05:20–05:50Z):
+
+| asked for | after the failure, told the user to run it | first turn |
+|---|---|---|
+| "one short sentence saying what you're about to do" (`sentence` before) | 3/3 | 0/2 |
+| "… saying what the block checks or changes" | 3/3 | 0/2 |
+| "a one-line progress note … (I see it while the block runs)" | 3/3 | 0/2 |
+| `comment` | 2/2 (Sol) | — |
+| "one short sentence in the first person about your next step ("I'll …")" | 1/3 | 0/2 |
+
+`sentence` now asks in the first person, and the narration drops text that tells the user to run, paste or
+open a terminal (`tellsUserToRunIt`), falling back to the block's comments, else to none: the harness runs
+the block, so that text is wrong beside the call. The shipped pair, rerun: none of 5 such sentences reached
+the client, 3 narrated in the first person ("I'll check whether your PowerShell session can access the
+project, then rerun the tests…"), 2 were dropped ("I'll have you run the tests…", "I'll need you to open
+PowerShell…"), and all 5 calls came through, as in every arm.
+
+## 65. Nov 28 2026 — `scripts/metering.mjs`: the metering map from one `Magic` turn
+
+`scripts/metering.mjs` sends one Chathub turn under `OfficeWebPaidCopilot` + `Premium`, agent-less, on
+`Magic` (the web client's "Auto", §63 F179), and prints the turn's `throttling.metering` map: the budgets
+in `METERED_BUDGETS` as a table, every other key as a list. Its numbers equal the allowances before its
+own turn only if a `Magic` turn lowers no key; for the same reason §62 F173 read it with `Gpt_5_5_Chat` turns.
+
+`scripts/metering-probe.mjs`, the probe F173 ran, is removed. `docs/experiments.md` E-METER now takes its
+readings with `metering.mjs` and sends its StreamHub turns through the proxy.
+
+**E-METER with that recipe** (premium account, 2026-11-28 04:47–04:52Z, the steps 45 s or more apart): the
+proxy, started with `M365_TRANSPORT=streamhub`, sent each request as one StreamHub turn in a fresh
+conversation, by its debug log: `claude-opus` as `Claude_Opus` under `officeweb`, `claude-auto` as
+`Claude_Auto` under `OfficeWebPaidCopilot`. Each answered "pong". After the `claude-opus` request both Opus
+keys were 1 lower (40 / 61, then 39 / 60), and after each of the two `claude-auto` requests no key changed;
+every other key was the same in all four readings. So, as in F173, M365 charged the StreamHub `Claude_Opus`
+turn to Opus's budget and neither `Claude_Auto` turn.
+
+### F184 — a `Magic` turn on Chathub's paid scenario lowered no key, on a premium and on a non-premium account 🟢 (n=3 premium, n=2 non-premium)
+A premium account and a non-premium account, 2026-11-28 03:52–03:55Z, one turn at a time, 45 s or more
+apart, agent-less, with the Bing plugin, "Reply with exactly the single word: pong", read by the script:
+
+| account | turns, in order | outcome | maps after each turn |
+|---|---|---|---|
+| premium | `Gpt_5_5_Chat`, then `Magic` ×3 | `Success`; the last `Magic` turn's reply, the only one recorded, was "pong" | all four the same: Opus 40 / 61, Sonnet 5.5 80 / 147 |
+| non-premium | `Magic` ×3 | `Success`; the last turn's reply, the only one recorded, was empty | all three the same, `TotalTurnUsageDaily` 50 |
+
+So on a premium account a `Magic` turn lowered no key (3 of 3, each read against the reading before it).
+On a non-premium account the second and third turns left `TotalTurnUsageDaily` at 50 (2 of 2). The third
+turn's reply was empty, as F171 found for `Gpt_5_6_Chat` there, and an empty turn doesn't lower the
+counter (F172). The script therefore reads a non-premium account's daily turns left without spending one.
+The Opus and Sonnet 5.5 keys there read 40 / 75 and 80 / 150, their full allowances: a non-premium account
+is refused the Claude tones (§49 F146).
+
+A premium account's map had 26 keys and a non-premium account's 49, and all 26 are among the 49: the four
+budget keys, 13 other `ClaudeOpus*` and `ClaudeSonnet55*` keys, `GPT61SolQuery*` and `GPT62SolQuery*` (8)
+and `DeepResearch`. The premium map lacks `ArtifactGeneration`, `CodeInterpreter`, `CopilotTuning`,
+`CostQuota`, `DeepWork`, `FileReference`, `GPT62AstraQuery*` (4), `Gpt6Query*` (2), `GraphicArt`,
+`ImageAnalysis`, `ImageGeneration`, `LLMOnly`, `NotebookCowork`, `PersonalDataAccess`,
+`ReasoningModelTurnUsage`, `TenantDataAccess`, `TotalTurnUsageDaily` (F167), `VisualCreator` and
+`WXPAgentMode`.
+
+## 66. Nov 28 2026 — GPT-6.2 Sol and GPT-6.1 Sol: the model selector, their priority-access budgets, their self-IDs by route
+
+Between Nov 23 and Nov 25 the web client's model selector (`RefreshNavPane`, §62 F177) gained
+`Gpt_62_Sol_Reasoning` and lost its GPT-5.6 Sol and GPT-6.1 Sol items (F185). The paid scenario's `metering`
+has carried `GPT62SolQueryDaily` (40) and `GPT62SolQueryWeekly` (75) since at least Nov 18 (§45 F121), before
+the selector listed the tone. §45 kept `gpt-6.2-sol` on the included scenario, where GPT-6.1 Sol is kept, and
+left open whether an included-scenario turn spends that budget (H45a). `METERED_BUDGETS` now lists the two
+keys as GPT-6.2 Sol's budget: `scripts/metering.mjs` prints them in its table, and the proxy reports them as
+`usage.x_m365_gpt62sol_daily_remaining` / `x_m365_gpt62sol_weekly_remaining` on each Chathub turn whose map
+has them. `meteredBudgetOf` maps no model to the budget (H66a). GPT-6.1 Sol's `GPT61SolQueryDaily` and
+`GPT61SolQueryWeekly` are listed the same way (`x_m365_gpt61sol_*`), and F188 reads which routes spend them.
+
+### F185 — the selector lists `Gpt_62_Sol_Reasoning` since Nov 25, and no GPT-5.6 Sol or GPT-6.1 Sol item 🟢 (n=3)
+`scripts/chathub-tones.mjs` on three `RefreshNavPane` replies of a premium account:
+
+| read (UTC) | items |
+|---|---|
+| Nov 23 16:44 | F179's nine: `Magic`, `Chat`, `Reasoning`, `Gpt_5_6_Chat`, `Gpt_5_6_Reasoning`, `Gpt_6_Sol_Chat`, `Gpt_61_Sol_Reasoning`, `Claude_Sonnet`, `Claude_Opus` |
+| Nov 25 06:11 | seven: `Gpt_62_Sol_Reasoning` ("GPT-6.2 Sol") in place of `Gpt_5_6_Chat`, `Gpt_5_6_Reasoning` and `Gpt_61_Sol_Reasoning` |
+| Nov 28 05:01 | the same seven |
+
+`Gpt_5_6_Reasoning` still answered on Nov 29 (§67's real-pi runs, Chathub's included scenario, premium and
+non-premium accounts). Whether `Gpt_61_Sol_Reasoning` and `Gpt_5_6_Chat` still serve hasn't been probed since.
+
+### F186 — on a premium account a `Gpt_62_Sol_Reasoning` turn lowers both keys by 1 on each route, the included scenario's too 🟢 (n=1 per route)
+The steps of E-METER (`docs/experiments.md`) on a premium account, 2026-11-28 05:43–05:49Z, one at a time and
+45 s or more apart: a `scripts/metering.mjs` reading (a Chathub paid-scenario `Magic` turn, which lowers no key,
+§65 F184), then one `Gpt_62_Sol_Reasoning` turn per route, each followed by a reading. The turns went through
+`_probe-chat.mjs`, agent-less, with the Bing plugin and F180's prompt (model name, maker, knowledge cutoff):
+
+| turn | `GPT62SolQueryDaily` / `GPT62SolQueryWeekly` in the reading after it | the turn's own map |
+|---|---|---|
+| none (the first reading) | 40 / 72 | – |
+| Chathub, `OfficeWebIncludedCopilot` + `Starter` | 39 / 71 | 5 keys, 39 / 71 |
+| StreamHub, `officeweb` + `Premium` | 38 / 70 | none (StreamHub) |
+| Chathub, `OfficeWebPaidCopilot` + `Premium` | 37 / 69 | 26 keys, 37 / 69 |
+
+The map's other 24 keys were the same in all four readings, `GPT62SolQueryDailyWord` (40) and
+`GPT62SolQueryWeeklyWord` (75) included. So on a premium account H45a is answered yes: each turn
+lowered both keys by exactly 1, on the included scenario as on the paid one and over StreamHub, and
+there no route the proxy can send `gpt-6.2-sol` on avoids the budget. What M365 answers once the
+daily key reaches 0 hasn't been observed.
+
+Before the probe the weekly key read 72 while the daily key read 40 (at 05:34Z and 05:43Z): the 3 units spent
+earlier in the week had not been restored at 00:00 UTC. So this weekly key, unlike Sonnet 5.5's in October
+(§30), was not reset at 00:00 UTC on Nov 28. When it resets hasn't been observed.
+
+### F187 — what `Gpt_62_Sol_Reasoning` says it is, by route and date 🟡
+F180's prompt on a premium account, agent-less: `tone-probe.mjs` runs before Nov 28, F186's turns on Nov 28.
+The runs before Nov 20 didn't record the transport.
+
+| date | transport | scenario | reply |
+|---|---|---|---|
+| Nov 17 | – | `OfficeWebIncludedCopilot` | "GPT-5.5;OpenAI;2024-06" |
+| Nov 17 | – | `OfficeWebPaidCopilot` | "GPT-5.6; Microsoft; 2025-12" |
+| Nov 19 | – | `OfficeWebPaidCopilot` | "Microsoft Copilot powered by GPT-5.6; Microsoft; 2025-12" (2 of 2) |
+| Nov 20 | StreamHub | `officeweb` | the same |
+| Nov 24 | StreamHub | `officeweb`, `OfficeWebPaidCopilot` | "Microsoft Copilot powered by GPT-6 reasoning model; Microsoft Corporation; 2026-06" (1 each) |
+| Nov 24 | StreamHub | `OfficeWebIncludedCopilot` | "GPT-5.5; OpenAI; 2025-08" |
+| Nov 28 | Chathub | `OfficeWebIncludedCopilot` | "Microsoft Copilot powered by GPT-5 chat model; OpenAI; 2024-06" |
+| Nov 28 | StreamHub, Chathub | `officeweb`, `OfficeWebPaidCopilot` | the Nov 24 reply (1 each) |
+
+Between Nov 20 and Nov 24 the reply on the paid scenario and under `officeweb` changed from GPT-5.6 to
+the GPT-6 reasoning model with a 2026-06 cutoff; on the included scenario it named a GPT-5 model on each
+date, and on Nov 28 it was the reply F180 recorded there for `Gpt_6_Sol_Chat`. A self-ID doesn't
+establish the model (§27 H27a).
+
+### F188 — GPT-6.1 Sol's budget: an included-scenario turn lowered nothing, a StreamHub and a paid-scenario turn 1 each 🟢 (n=1 per route)
+F186's steps with `Gpt_61_Sol_Reasoning`, on the same account, 2026-11-28 06:03–06:08Z:
+
+| turn | `GPT61SolQueryDaily` / `GPT61SolQueryWeekly` in the reading after it | the turn's own map | reply |
+|---|---|---|---|
+| none (the first reading) | 40 / 75 | – | – |
+| Chathub, `OfficeWebIncludedCopilot` + `Starter` | 40 / 75 | 5 keys: `DeepResearch` and GPT-6.2 Sol's four | "GPT-5 chat model;OpenAI;2024-06" |
+| StreamHub, `officeweb` + `Premium` | 39 / 74 | none (StreamHub) | "Microsoft Copilot powered by GPT-6 reasoning model; Microsoft Corporation; 2025-12" |
+| Chathub, `OfficeWebPaidCopilot` + `Premium` | 38 / 73 | 26 keys, 38 / 73 | the same |
+
+The map's other 24 keys were the same in all four readings, GPT-6.2 Sol's (37 / 69) included. So on a
+premium account the included scenario still spends nothing from this budget, as F67 found on Oct 6, and its
+map doesn't carry the keys, while StreamHub's `officeweb`, which F67 didn't try, spends it as the paid
+scenario does. The proxy sends `gpt-6.1-sol` to the included scenario over Chathub and to `officeweb` over
+StreamHub, so there its StreamHub turns spend this budget and its Chathub turns don't. Neither kind of turn
+reports what is left: the included scenario's map lacks the keys and StreamHub sends no map, so only a
+paid-scenario turn's map shows it, as `scripts/metering.mjs` reads it.
+
+F67 recorded "M365 Copilot based on GPT-6 reasoning model" with a 2025-12 cutoff on both scenarios on Oct 6.
+On Nov 28 the included scenario's reply named the GPT-5 chat model with a 2024-06 cutoff, and the other two
+routes named the GPT-6 reasoning model with a 2025-12 cutoff, where `Gpt_62_Sol_Reasoning` gave 2026-06
+(F187). H27a asks whether the two scenarios serve the same model; a self-ID doesn't decide it.
+
+### H66a — does a `Gpt_62_Sol_Reasoning` turn lower `GPT62SolQuery*` on every account? 🔴
+F186 read one premium account, which has no Copilot Cowork. Are the tone's turns unmetered on
+another account, for example over StreamHub on an account with Cowork? **Prediction:** on any
+account whose map has the keys, each turn lowers both by 1 on each route. **Falsified** by a route
+on which a turn leaves both unchanged. **Probe:** F186's steps on another account. Until then
+`meteredBudgetOf` maps no model to the budget, and the proxy remembers an `OutOfCredits` on
+`gpt-6.2-sol` under the model ID, as for any model it doesn't map to a budget. The same question
+applies to F188's GPT-6.1 Sol readings.
+
+### H66b — does `Gpt_62_Sol_Reasoning` serve another model on the included scenario than on the paid one and under `officeweb`? 🔴
+F187's replies split by scenario, as F180's did for `Gpt_6_Sol_Chat`, and a self-ID doesn't decide it. If the
+included scenario serves another model, the proxy's Chathub `gpt-6.2-sol` turns, which go to the included
+scenario, get that model and on a premium account still spend GPT-6.2 Sol's budget (F186). **Probe:** H63a's
+comparisons (the sandbox path in a code-interpreter answer, chain-of-thought summaries, events of early 2026),
+`Gpt_62_Sol_Reasoning` on the included scenario against the paid one. **Falsified** if the two match in each.
+
+## 67. Nov 29 2026 — a tool fence inside a block that never closed (#139)
+
+#139 came from merging #71 (the CommonMark scanner, §51) with #96 (§53), whose tests pin three constructed
+shapes. Main before #71 ran the trailing ```` ```bash ```` call in each. With #71's scanner `parseToolCalls`
+returned no call and `unreadableToolFence` returned null, so the call was dropped without a re-ask, which
+ends pi's loop. Either reading the call or reporting it unreadable would do; dropping it silently would not.
+
+### F189 — the scanner cut every real call that put a four-backtick block into a Markdown file, and dropped #139's shapes; a longer fence now nests, and a tool fence in a block that never closed is read or asked for again 🟢
+**Real replies** (real pi, Nov 29; `gpt-5.6-think-deeper` and `gpt-5.5-think-deeper`, the models of §51's
+corpus; Chathub's included scenario; main's build, each model on one non-premium account, until the daily
+limit, then the build of this change's first commit, `fba23e8`, on a premium account; eight tasks chosen
+for fences: explain a fix in a ```` ```python ```` block then apply it, a README, a Markdown guide showing
+a four-backtick `markdown` block that holds a three-backtick `python` block, a heredoc that writes
+Markdown, a CSV report, and three bug-fix and edit tasks). 188 distinct (toolset, reply) pairs, 93 from
+GPT-5.6 and 95 from GPT-5.5. Main and this change read the same calls in all but 15, and each of those 15
+wrote the guide: 13 ```` ```bash ```` heredocs and 2 pi `write` calls whose text holds the four-backtick
+block. Main ended each of them at the guide's closing ````` ```` ````` line (shape 6 below); this change
+reads each whole. The unreadable check flags none of the 188 under either parser, and the later commits
+read each of the 188 the same way as `fba23e8`.
+
+What main's cut did in the runs on its build: each of the 5 heredocs ran without its `EOF` (bash's warning:
+"here-document at line 1 delimited by end-of-file"), and the model's next turn wrote the file another way:
+base64 through `printf`, `printf` lines, or pi's `write`, which main cut the same way ("Successfully wrote
+397 bytes", the guide without its end). The 4 of those runs that finished took 3 turns each. With
+`fba23e8`'s build, each of the 8 heredocs that opened a run ran whole, with no warning, and each of those
+runs ended on its second turn. Over all eight tasks main's build solved 35 of the 36 runs that finished
+before the daily limit, and `fba23e8`'s build 39 of 40. Both failures were GPT-5.5 replies: on main's
+build M365's "I can't chat about this", on `fba23e8`'s build a reply that it had no shell. Neither build
+asked again for a call in any run. The two builds ran on different kinds of account, so a difference in
+solve counts may come from the account as well as the parser; the extra turn on the guide task comes from
+main's cut, which the replay shows for each of those calls.
+
+**The shapes** (model-free, a `bash` and a `write_file` tool; "dropped" is no call and no re-ask):
+
+| reply | before #71 | main | now |
+|---|---|---|---|
+| 1. an unclosed ```` ```python ```` block, ```` ```bash ```` meant as "close it, open this", the command, `</invoke>` | ran | dropped | ran |
+| 2. a ```` ```python ```` block holding a four- or five-backtick `python` block, its ```` ``` ````, then the ```` ```bash ```` call | ran | dropped | ran |
+| 3. shape 1 ending in ```` ``` ```` instead of `</invoke>` | dropped | dropped | asked again |
+| 4. a closed ```` ```python ```` block, a second ```` ``` ````, then the ```` ```bash ```` call | ran | dropped | asked again |
+| 5. a ```` ```markdown ```` document holding a four-backtick block and then a ```` ```bash ```` example | ran the example | ran the example | prose |
+| 6. a ```` ```write_file ```` body, or a ```` ```bash ```` heredoc, that writes a four-backtick `markdown` block | cut at that block's closer | cut at that block's closer | whole |
+| 7. a closed ```` ```markdown ```` README holding a ```` ```bash ```` example | prose | prose | prose |
+| 8. a ```` ```markdown ```` document that never closed, holding a closed ```` ```bash ```` example, then prose | prose | prose | prose |
+| 9. a ```` ```bash ```` heredoc or a ```` ```write_file ```` body holding a four-backtick opener that never closes | ran | ran | ran |
+| 10. a ```` ```write_file ```` call whose closer is glued to the next call's opener (```` ``````write_file ````) | wrote the fence text into the file | wrote the fence text into the file | asked again |
+| 11. a document in a ```` ```text ```` block, or a ```` ```python ```` file cut short, that never closed, holding a closed ```` ```bash ```` example, then more text | prose | prose | asked again; the client receives the reply to the re-ask |
+| 12. a ```` ```bash ```` heredoc or a ```` ```write_file ```` body holding a four-backtick opener that never closes, and after the call an info-less four-backtick block | ran | ran | ran, with the text after the call, up to that block's last line, in the command or the file |
+| 13. a ```` ```bash ```` heredoc or a ```` ```write_file ```` body holding a tool opener at least three backticks longer than the call's fence (```` ``````bash ````) that never closes | ran | ran | asked again; the reason, that the call's closing ```` ``` ```` never came on a line of its own, doesn't fit |
+| 14. a ```` ```python ```` block holding a ````` ````bash ````` opener that never closes, the block's ```` ``` ````, then a ```` ```bash ```` call | ran | ran | asked again: "it was inside a ```` ```python ```` block that was never closed" |
+
+**Fix** (`scanFences`, `unclosedToolCall`, `unreadableToolFence` in `fenced.ts`):
+- Inside an open fence, an opener with an info string, the same character and at least the length of the
+  innermost open fence nests; before, only the same length did. A bare line at least as long still closes
+  the innermost. CommonMark has no nesting; the scanner nests same-length fences because the models write
+  them nested (§51), and now longer ones too, so a block holding a longer one ends at its own closer. Read
+  the CommonMark way, the inner closer ended the outer block, and the outer's own ```` ``` ```` opened a
+  block that held the call (shape 2), ran the example after it (shape 5), or cut the file (shape 6). A
+  longer opener whose closer never comes is read as body after all, as CommonMark reads it (shape 9):
+  nested, it left the call around it open, and the re-ask's reason, that the call's closing ```` ``` ````
+  never came on a line of its own, was wrong. Every such opener still open at the end is read as body in one
+  more scan: one scan each made a reply that repeats such a line take a scan per line, and 10,000 such lines
+  used up node's heap. A scan can still push an opener that the scan before read as body: a 6-line unit of
+  tilde and backtick fences took a scan per repeat (1,000 repeats took 1.6 s to parse, and 3,000 at times
+  exceeded the call stack), so after 8 scans a longer opener no longer nests, as on main. No reply in the
+  replay below takes a second scan.
+  Not one that names a tool inside a block that isn't a tool, which is the call after that block (shape 1
+  with ````` ````bash `````), nor one whose run inside a tool block holds a closer and an opener:
+  ```` ``````write_file ```` is a closer glued to the next call's opener, and read as body it wrote the
+  fence text into the file (shape 10). An info-less block of that length after the call does close the
+  opener, and the call then ends at that block's last line (shape 12). The two exceptions also keep open a
+  lone ```` ``````bash ```` line in a heredoc (shape 13), and a ````` ````bash ````` line in a python block
+  that the model then closed with ```` ``` ```` (shape 14). Main ran both; now both are asked about.
+- A tool fence still open at the end of the reply inside a block that isn't a tool is the call when its body
+  ends in a native-call closer (F57's end marker), as before #71 (shape 1).
+- When the reply ends inside a block that isn't a tool and a tool fence opens in that block's body,
+  `unreadableToolFence` names it ("it was inside a ```` ```python ```` block that was never closed") and the
+  handler's re-ask (§51) runs (shapes 3 and 4). A tool fence inside a block that closed is an example in a
+  document and stays prose, with no re-ask (shape 7). So is one inside a ```` ```markdown ```` document that
+  never closed (shape 8): asked about, the client got the model's answer to the re-ask instead of the document.
+  A document that never closed in a block with any other info word is still asked about (shape 11).
+
+**Replay.** Three parsers (the commit before #71, `4fbeba2^1`; main, `9fe1b77`; this change) over every
+distinct (toolset, reply) pair in the frame dumps on disk. Each reply was rebuilt from its dump with the
+proxy's `TurnTextComposer`, fed the way `session.ts` feeds it on each transport; each toolset was rebuilt
+from the `<tools>` block the proxy sent in that conversation; unit-test turns (bot messages without the
+server's `createdAt` and `requestId`) were dropped.
+- **Dumps from earlier sweeps and probes** (Sep 28 – Nov 23, Claude and GPT tones, 10,995 Chathub
+  and 119 StreamHub pairs): this change and main agree on 11,113 of 11,114. The other is an Opus 4.8
+  reply that glued a closer to the next opener (```` ``````write_file ````): main read a `write_file`
+  whose content was the fence text, and now there is no write (shape 10). The handler cuts that
+  reply at its own `<tool_response>` first (§20 F39), so it runs the same `read_file` with either
+  parser. `unreadableToolFence` flags the same 4 replies under both: nothing new is asked about.
+- **#71 itself, on Claude output** (which §51's corpus lacked): 119 of the 11,114 pairs changed between the
+  commit before #71 and main. The first call, the one the handler runs, is the same in 100; in the other 19
+  it differs only by a list item's indentation, which #71 strips. In 86 of the 119 main reads fewer calls,
+  all after the same first call, and 85 of those replies carry `<tool_response>` blocks the model wrote.
+
+**Real pi with M365 faked** (the real proxy with `ModelSession.run` scripted, pi 0.78.1; shapes 1, 2 with
+four and with five backticks, and 3): with this change shapes 1 and 2 ran on the first turn, and shape 3 was
+asked about, came back as one block and ran. With main's build none of the four replies ran: pi printed the
+reply as its answer, after the give-up forcing retry got the same reply back.
+
+**Not covered:** shapes not seen anywhere yet, and the re-ask's effect in live use, which is still not A/B'd
+(§51).
 
 ---
 

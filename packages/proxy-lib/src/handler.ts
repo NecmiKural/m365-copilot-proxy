@@ -10,6 +10,8 @@ import {
   recordObservation,
   trunc,
   getToneForModel,
+  getTurnRouting,
+  INCLUDED_SCENARIO,
   requestUsesAgent,
   isPremiumOnlyModel,
   noteAgentRouteDead,
@@ -24,6 +26,7 @@ import {
   priorityAccessExhaustionOf,
   notePriorityAccessExhausted,
   activePriorityAccessExhaustion,
+  DAILY_TURN_LIMIT_KEY,
   meteredAllowance,
   METERED_BUDGETS,
   type MeteredBudget,
@@ -64,6 +67,7 @@ import {
   type ParsedToolCall,
 } from "@m365-copilot/core";
 import { ChatCompletionRequest } from "./schemas.js";
+import { toolTurnNarration } from "./narration.js";
 import { maxTurnParts, planFullPrompt, planText, turnChunkBytes } from "./replay.js";
 import { estimateTokens, reportsUsage } from "./usage.js";
 import {
@@ -544,6 +548,19 @@ function turnFailed(stream: { result?: { value: string } | null; turnState?: str
   return stream.result?.value === "InternalError" && stream.turnState === "Failed";
 }
 
+/** M365 ended the turn `Success` without answering: no text, no error code, and
+ *  no bot message after its early progress line ("Sorting it out…"). It is all a
+ *  non-premium account gets, on either transport, for a model without a licence
+ *  gate of its own under a scenario the account isn't licensed for: `officeweb`
+ *  (StreamHub's default) or the paid scenario. Sent again it comes back the same
+ *  (11 of 11 turns over StreamHub, 5 of 5 over Chathub, Nov 23 2026; hypotheses
+ *  §61 F170, F171, issue #150). */
+function progressOnlyTurn(stream: TurnStream): boolean {
+  return stream.result?.value === "Success" && !stream.result.errorCode &&
+    !stream.hasContent && !stream.fullText && (stream.images?.length ?? 0) === 0 &&
+    !stream.reasoning && stream.contentOrigin === "EarlyProgress";
+}
+
 /** Could the head of a live stream still be that canned text? Like
  *  couldBePriorityAccessPrefix: hold it back until it can't. */
 const FAILED_TURN_TEXT = "sorry, i wasn't able to respond to that";
@@ -700,8 +717,10 @@ export async function handleChatCompletion(
   // and often a fresh conversation — what the account's thread-rate throttle
   // counts.
   const requestedBudget = chat ? meteredBudgetOf(requestedModel) : null;
-  const knownExhaustion = chat ? activePriorityAccessExhaustion(requestedBudget ?? requestedModel) : null;
-  const fallbackModel = knownExhaustion && requestedBudget ? priorityAccessFallbackModel(requestedBudget) : null;
+  const knownExhaustion = chat
+    ? activePriorityAccessExhaustion(DAILY_TURN_LIMIT_KEY) ?? activePriorityAccessExhaustion(requestedBudget ?? requestedModel)
+    : null;
+  const fallbackModel = knownExhaustion && requestedBudget && knownExhaustion.scope !== "account" ? priorityAccessFallbackModel(requestedBudget) : null;
   if (knownExhaustion && !fallbackModel) {
     const isFirstTurn = session.turnCount === 0;
     const observation = {
@@ -1321,8 +1340,9 @@ export async function handleChatCompletion(
       const exhausted = chat && priorityAccessExhaustionOf(copilotStream.result, refused ? copilotStream.fullText : fullText);
       if (exhausted) {
         const budget = meteredBudgetOf(model);
-        if (budget || copilotStream.result?.value === "OutOfCredits") notePriorityAccessExhausted(budget ?? model, exhausted);
-        const fallback = budget && !priorityFallbackDone ? priorityAccessFallbackModel(budget) : null;
+        if (exhausted.scope === "account") notePriorityAccessExhausted(DAILY_TURN_LIMIT_KEY, exhausted);
+        else if (budget || copilotStream.result?.value === "OutOfCredits") notePriorityAccessExhausted(budget ?? model, exhausted);
+        const fallback = budget && !priorityFallbackDone && exhausted.scope !== "account" ? priorityAccessFallbackModel(budget) : null;
         if (fallback) {
           priorityFallbackDone = true;
           observe("fallback_model");
@@ -1451,6 +1471,19 @@ export async function handleChatCompletion(
         return { error: jsonResponse(502, { error: { message: failure, type: "upstream_error" } }) };
       }
 
+      // A scenario the account isn't licensed for: M365 ends the turn `Success`
+      // with nothing but a progress line, and does the same to every retry.
+      // Before #150 this went down the empty-reply path below: the prompt sent
+      // again and a "Please continue.", a 502 that blamed a content filter, and
+      // the empties counted as the thread-rate throttle (degradation backoff).
+      // Agent-less turns only: an agent's empty reply keeps the deleted-agent
+      // recovery below. Not counted toward the backoff: it isn't a throttle.
+      const routing = chat ? getTurnRouting(model) : null;
+      if (routing && !useToolAgent && routing.scenario !== INCLUDED_SCENARIO && progressOnlyTurn(copilotStream)) {
+        log.info(`${model} got no answer under ${routing.scenario} (${routing.transport}): a progress message and nothing else — 502, no retry (#150)`);
+        return { error: scenarioNotServedResponse(model, routing) };
+      }
+
       // A part M365 didn't acknowledge, and none of the above recovers it. It
       // can't be continued: the conversation holds part of a turn (failedRequest).
       if (refused) {
@@ -1481,7 +1514,10 @@ export async function handleChatCompletion(
         // A dead/deleted agent returns an instant empty reply (throttle: null).
         // Re-resolve the agent once before retrying so a long-lived host
         // self-heals from the deleted-agent trap instead of looping on empties.
-        if (!agentRefreshed) {
+        // Only when this turn carried the agent: for an agent-less one the
+        // re-check cost a Power Platform round trip, and the agent ID it
+        // returned counted as a change, so the whole prompt went again (#150).
+        if (!agentRefreshed && useToolAgent) {
           agentRefreshed = true;
           const agentChanged = await session.refreshAgent();
           if (agentChanged) {
@@ -1526,7 +1562,7 @@ export async function handleChatCompletion(
   type Produced =
     | { kind: "error"; resp: Response }
     | { kind: "text"; text: string }
-    | { kind: "tools"; toolCalls: ReturnType<typeof parseToolCalls>["toolCalls"] };
+    | { kind: "tools"; toolCalls: ReturnType<typeof parseToolCalls>["toolCalls"]; narration?: string | null };
 
   // `onDelta` streams text to the client live (non-tool path only — see produce's
   // caller). Tool mode ignores it: the raw text is parsed for tool-call fences and
@@ -1565,6 +1601,9 @@ export async function handleChatCompletion(
     if ("error" in result) return failedRequest(result.error);
     conv.sentMessageCount = body.messages.length;
     let fullText = stopAtFabricatedResult(result.fullText);
+    // The reply that answered the client, for what the model says beside its call
+    // (toolTurnNarration): a re-ask's answer talks to the proxy, not the user.
+    let saidIn = fullText;
 
     log.debug("Raw response (tool mode):", trunc(fullText, 1000));
     let { parsed, judged } = parseReply(fullText, body.tools);
@@ -1652,6 +1691,8 @@ export async function handleChatCompletion(
       if ("error" in retry) return { kind: "error", resp: retry.error };
       conv.sentMessageCount = body.messages.length;
       fullText = stopAtFabricatedResult(retry.fullText);
+      // The first reply gave up, so what this one says is the model's to the user.
+      saidIn = fullText;
       ({ parsed, judged } = parseReply(fullText, body.tools));
       observe("recovery_result", { hasToolCalls: parsed.hasToolCalls });
       log.info(`After forcing retry: hasToolCalls=${parsed.hasToolCalls}, count=${parsed.toolCalls.length}`);
@@ -1828,7 +1869,10 @@ export async function handleChatCompletion(
       conv.pendingNote = notes.length ? notes.join("\n") : null;
       const fixed = parsed.toolCalls.map((c) => millisecondArgsFixed(c, body.tools));
       if (fixed.some((c, i) => c !== parsed.toolCalls[i])) log.info("A millisecond argument under 1000 read as seconds (e.g. Bash timeout: 30)");
-      return { kind: "tools", toolCalls: fixed };
+      // What the model said it's doing goes beside the call, as Codex shows its own
+      // models' commentary; the text after the call stays stripped (above).
+      const narration = process.env.M365_NO_NARRATION ? null : toolTurnNarration(fullText, body.tools, saidIn);
+      return { kind: "tools", toolCalls: fixed, narration };
     }
     return { kind: "text", text: plainFileNames(fullText) };
   } else {
@@ -1898,7 +1942,7 @@ export async function handleChatCompletion(
     if (p.kind === "tools") {
       return jsonResponse(200, {
         id: completionId, object: "chat.completion", created, model: responseModel(),
-        choices: [{ index: 0, message: { role: "assistant", content: null, ...thought, tool_calls: p.toolCalls }, finish_reason: "tool_calls" }],
+        choices: [{ index: 0, message: { role: "assistant", content: p.narration ?? null, ...thought, tool_calls: p.toolCalls }, finish_reason: "tool_calls" }],
         usage: usage(callsText(p.toolCalls)),
       });
     }
@@ -1995,6 +2039,7 @@ export async function handleChatCompletion(
             send({ ...base, error: { message, type, ...(code ? { code } : {}), ...(retryAfter ? { retry_after: Number(retryAfter) } : {}) } });
           }
         } else if (p.kind === "tools") {
+          if (p.narration) send({ ...base, choices: [{ index: 0, delta: { content: p.narration }, finish_reason: null }] });
           p.toolCalls.forEach((tc, i) => {
             log.debug(`Tool call: ${tc.function.name} ${trunc(tc.function.arguments, 200)}`);
             send({ ...base, choices: [{ index: 0, delta: { tool_calls: [{ index: i, id: tc.id, type: "function", function: { name: tc.function.name, arguments: tc.function.arguments } }] }, finish_reason: null }] });
@@ -2066,14 +2111,19 @@ function buildUsage(
     if (typeof scores.dea_violation === "number") base.x_m365_dea_score = scores.dea_violation;
     if (typeof scores.BotOffense === "number") base.x_m365_offense_score = scores.BotOffense;
   }
-  // Priority access left after this turn (paid-scenario turns only, §24 F55,
-  // §26): one unit per turn, so a client can see the wall coming (issue #18).
-  // `x_m365_opus_*` for Opus 5.5, `x_m365_sonnet55_*` for Sonnet 5.5.
+  // Priority access left after this turn (paid-scenario turns, §24 F55, §26;
+  // GPT-6.2 Sol's keys come on a premium account's included-scenario turns too,
+  // §66): one unit per turn, so a client can see how many turns it has left
+  // before M365 refuses them (issue #18).
+  // `x_m365_opus_*` for Opus 5.5, `x_m365_sonnet55_*` for Sonnet 5.5,
+  // `x_m365_gpt61sol_*` for GPT-6.1 Sol, `x_m365_gpt62sol_*` for GPT-6.2 Sol.
   for (const [budget, { usageKey }] of Object.entries(METERED_BUDGETS)) {
     const left = meteredAllowance(metering, budget as MeteredBudget);
     if (left?.daily !== undefined) base[`x_m365_${usageKey}_daily_remaining`] = left.daily;
     if (left?.weekly !== undefined) base[`x_m365_${usageKey}_weekly_remaining`] = left.weekly;
   }
+  // The account's daily turn limit (§7): turns left today, after this one.
+  if (typeof metering?.TotalTurnUsageDaily === "number") base.x_m365_total_turns_daily_remaining = metering.TotalTurnUsageDaily;
   // The agent runtime (Cowork, Code) charges Copilot credits for every turn.
   if (typeof credits === "number") base.x_m365_credits = credits;
   return base;
@@ -2094,6 +2144,23 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
  *  the model's answer. Resets at midnight UTC; the weekly budget on Monday. */
 function priorityAccessResponse(exhaustion: PriorityAccessExhaustion, model: string): Response {
   const retryAfter = secondsUntilReset(exhaustion);
+  if (exhaustion.scope === "account") {
+    return jsonResponse(
+      429,
+      {
+        error: {
+          message:
+            `M365 Copilot's daily chat limit for this account is used up: every model is refused ` +
+            `until ${exhaustion.resetsAt.toISOString()} (midnight UTC). Image generation still works. ` +
+            `Upstream said: ${exhaustion.message}`,
+          type: "rate_limit_error",
+          code: "daily_turn_quota_exhausted",
+          param: "day",
+        },
+      },
+      { "Retry-After": String(retryAfter) },
+    );
+  }
   const label = exhaustion.model ?? model;
   const when = exhaustion.window === "week" ? "this week" : "today";
   return jsonResponse(
@@ -2223,6 +2290,23 @@ function emptyResponseResponse(throttle: { current: number; max: number } | null
     error: {
       message: `M365 Copilot returned an empty response${detail} — likely a content filter, an invalid agent/session, or a transient upstream error.`,
       type: "upstream_empty_response",
+    },
+  });
+}
+
+/** A scenario the account isn't licensed for answered with nothing but a progress
+ *  line (progressOnlyTurn). Retrying gets the same, so say what to change. */
+function scenarioNotServedResponse(model: string, routing: { scenario: string; transport: string }): Response {
+  const via = routing.transport === "streamhub" ? "StreamHub" : "Chathub";
+  return jsonResponse(502, {
+    error: {
+      message:
+        `M365 Copilot gave no answer to ${model} under the ${routing.scenario} scenario over ${via}: the turn ` +
+        `ended as a success with only a progress message, no text and no error. A non-premium account gets ` +
+        `this under a scenario it isn't licensed for. Set M365_SCENARIO=${INCLUDED_SCENARIO}, the scenario ` +
+        `such an account is served under.`,
+      type: "upstream_error",
+      code: "scenario_not_served",
     },
   });
 }

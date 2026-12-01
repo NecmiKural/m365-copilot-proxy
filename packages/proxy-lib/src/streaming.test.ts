@@ -43,7 +43,9 @@ const scripted: {
   partQueue: Array<{ fullText: string; messageType?: string | null; contentOrigin?: string; apology?: boolean; result?: { value: string; errorCode?: string; message?: string }; throttle?: { current: number; max: number } | null; turnState?: string; reasoning?: string[] }>;
   /** The chain of thought a turn without a queue entry hands to `onReasoning`, piece by piece. */
   reasoning: string[];
-} = { reasoning: [], deltas: [], runs: 0, texts: [], queue: [], agentFlags: [], newConversations: 0, models: [], images: [], gate: null, signals: [], stoppedAfter: null, budgetHold: null, awaitTurnBudgetCalls: [], budgetWaits: [], convs: [], ids: 0, partQueue: [] };
+  /** How many times the handler re-checked the tool agent (refreshAgent). */
+  refreshAgents: number;
+} = { reasoning: [], deltas: [], runs: 0, texts: [], queue: [], agentFlags: [], newConversations: 0, models: [], images: [], gate: null, signals: [], stoppedAfter: null, budgetHold: null, awaitTurnBudgetCalls: [], budgetWaits: [], convs: [], ids: 0, partQueue: [], refreshAgents: 0 };
 
 vi.mock("@m365-copilot/core", async (importActual) => {
   const actual = await importActual<typeof import("@m365-copilot/core")>();
@@ -54,7 +56,7 @@ vi.mock("@m365-copilot/core", async (importActual) => {
     conversationId = `conv-${++scripted.ids}`;
     reset() {}
     newConversation() { this.conversationId = `conv-${++scripted.ids}`; this.turnCount = 0; scripted.newConversations++; }
-    async refreshAgent() { return false; }
+    async refreshAgent() { scripted.refreshAgents++; return false; }
     async run(text: string, model?: string, signal?: AbortSignal, useAgent?: boolean, images: string[] = [], waitForBudget?: () => Promise<unknown>, turn?: { onReasoning?: (delta: string) => void }) {
       if (scripted.gate) await scripted.gate;
       scripted.budgetWaits.push(waitForBudget);
@@ -121,9 +123,9 @@ vi.mock("@m365-copilot/core", async (importActual) => {
       super();
       this.mode = options.mode;
     }
-    override async run(text: string, model?: string, signal?: AbortSignal, useAgent?: boolean, images: string[] = [], waitForBudget?: () => Promise<unknown>, turn?: unknown) {
+    override async run(text: string, model?: string, signal?: AbortSignal, useAgent?: boolean, images: string[] = [], waitForBudget?: () => Promise<unknown>, turn?: { onReasoning?: (delta: string) => void }) {
       runtimeRuns.push({ mode: this.mode, model: model ?? "", useAgent, turn, text });
-      return Object.assign(await super.run(text, model, signal, useAgent, images, waitForBudget), { throttle: null, credits: 0.5, agentToolCalls: runtimeToolCalls });
+      return Object.assign(await super.run(text, model, signal, useAgent, images, waitForBudget, turn), { throttle: null, credits: 0.5, agentToolCalls: runtimeToolCalls });
     }
     close() { runtimeClosed.push(this.conversationId); }
   }
@@ -147,7 +149,7 @@ const runtimeClosed: string[] = [];
 const servedBy: number[] = [];
 
 const { handleChatCompletion, SessionPool, ChatCompletionRequest } = await import("./index.js");
-const { resetAgentRoutes, resetPriorityAccessState, noteRequestOutcome, TurnBudgetHold, noteWebSearchOverflow, toneUsesWebSearch, resetWebSearchOverflow } = await import("@m365-copilot/core");
+const { resetAgentRoutes, resetPriorityAccessState, noteRequestOutcome, isDegradationBackoff, TurnBudgetHold, noteWebSearchOverflow, toneUsesWebSearch, resetWebSearchOverflow } = await import("@m365-copilot/core");
 
 // The proxy remembers a priority-access wall and degradation backoff for the
 // process; reset both between tests so one test's refusal/throttle doesn't
@@ -341,6 +343,11 @@ describe("a tool call the proxy can't read", () => {
     expect(scripted.texts[1]).toContain("couldn't be read as a tool call — its closing ``` never came on a line of its own");
   });
 
+  it("says beside that call what the first reply said, not its answer to the re-ask (§64 F181)", async () => {
+    const msg = await ask([UNCLOSED, "Here it is again, closed.\n```bash\nls -la\n```"]);
+    expect(msg.content).toBe("Let me look at the files.");
+  });
+
   it("asks once: a second unreadable reply goes out as text", async () => {
     const msg = await ask([UNCLOSED, UNCLOSED, "```bash\nls\n```"]);
     expect(msg.tool_calls).toBeUndefined();
@@ -354,6 +361,25 @@ describe("a tool call the proxy can't read", () => {
     expect(msg.tool_calls).toBeUndefined();
     expect(msg.content).toContain("analysis is complete");
     expect(scripted.texts).toHaveLength(2);
+  });
+
+  it("asks again for a call inside a block that never closed, not for an example in one that did (#139)", async () => {
+    const inside = "The fix:\n```python\nx = 1\n```bash\nsed -i s/a/b/ f.py && pytest\n```";
+    const msg = await ask([inside, "```bash\nsed -i s/a/b/ f.py && pytest\n```"]);
+    expect(JSON.parse(msg.tool_calls[0].function.arguments)).toEqual({ command: "sed -i s/a/b/ f.py && pytest" });
+    expect(scripted.texts).toHaveLength(2);
+    expect(scripted.texts[1]).toContain("couldn't be read as a tool call — it was inside a ```python block that was never closed");
+    await ask(["Save this as README.md:\n```markdown\n# Readme\n```bash\nnpm i\n```\n```"]);
+    expect(scripted.texts).toHaveLength(1);
+  });
+
+  it("passes on a Markdown document that never closed, not the answer to a question about its example", async () => {
+    // Asked about its ```bash example, the client got the model's reply to that instead of the document.
+    const readme = "Here is the README:\n```markdown\n# Readme\n```bash\nnpm i\n```\nThen run npm test.\n";
+    const msg = await ask([readme, "That block was an example in the README, not a command to run."]);
+    expect(scripted.texts).toHaveLength(1);
+    expect(msg.tool_calls).toBeUndefined();
+    expect(msg.content).toContain("# Readme");
   });
 
   it("doesn't ask when nothing in the reply was a tool call, or when turned off", async () => {
@@ -953,6 +979,7 @@ describe("follow-up turns and give-ups (Windows / pi, measured)", () => {
     const m = await ask([{ role: "user", content: `pdf ${Math.random()}` }], new SessionPool());
     expect(scripted.texts).toHaveLength(2); // the forcing retry ran
     expect(m.tool_calls?.[0] && JSON.parse(m.tool_calls[0].function.arguments).command).toBe("ls -la");
+    expect(m.content).toBeNull(); // the give-up isn't the call's commentary
     scripted.queue = [];
   });
 
@@ -1273,22 +1300,9 @@ describe("follow-up turns and give-ups (Windows / pi, measured)", () => {
     });
 
     it.each([
+      ["unclosed python before native closer", "```python\n# comment\nx=1\n```bash\nsed -i s/a/b/ file && pytest\n</invoke>"],
       ["tilde python", "~~~python\n# comment\nx=1\n~~~\n```bash\nsed -i s/a/b/ file && pytest\n```"],
       ["four-backtick python", "````python\n# comment\nx=1\n````\n```bash\nsed -i s/a/b/ file && pytest\n```"],
-    ])("replay_8d5a8dd_ambiguous: handler retains %s action", async (_name, suffix) => {
-      const text = `${"Detailed explanation of the change and why it is needed. ".repeat(32)}\n${suffix}`;
-      for (const enabled of [false, true]) {
-        if (enabled) process.env.M365_LONG_ANSWER_GUARD = "1";
-        else delete process.env.M365_LONG_ANSWER_GUARD;
-        const m = await reply(text);
-        expect(m.tool_calls).toHaveLength(1);
-        expect(JSON.parse(m.tool_calls[0].function.arguments).command).toContain("sed -i");
-      }
-    });
-
-    // #139: since the CommonMark scanner (#71) these read as no call and no re-ask.
-    it.fails.each([
-      ["unclosed python before native closer", "```python\n# comment\nx=1\n```bash\nsed -i s/a/b/ file && pytest\n</invoke>"],
     ])("replay_8d5a8dd_ambiguous: handler retains %s action", async (_name, suffix) => {
       const text = `${"Detailed explanation of the change and why it is needed. ".repeat(32)}\n${suffix}`;
       for (const enabled of [false, true]) {
@@ -1311,19 +1325,7 @@ describe("follow-up turns and give-ups (Windows / pi, measured)", () => {
       }
     });
 
-    it.each(["~~~", "~~~~"])("conservatively retains a call when %s appears inside a closed native fence", async (marker) => {
-      const text = `# Heading\n${"Detailed explanation of the change. ".repeat(50)}\n\`\`\`python\n${marker}python\nx=1\n${marker}\n\`\`\`\n\`\`\`bash\nprintf example\n\`\`\``;
-      for (const enabled of [false, true]) {
-        if (enabled) process.env.M365_LONG_ANSWER_GUARD = "1";
-        else delete process.env.M365_LONG_ANSWER_GUARD;
-        const m = await reply(text);
-        expect(m.tool_calls).toHaveLength(1);
-        expect(JSON.parse(m.tool_calls[0].function.arguments).command).toBe("printf example");
-      }
-    });
-
-    // #139: since the CommonMark scanner (#71) these read as no call and no re-ask.
-    it.fails.each(["````", "`````"])("conservatively retains a call when %s appears inside a closed native fence", async (marker) => {
+    it.each(["````", "`````", "~~~", "~~~~"])("conservatively retains a call when %s appears inside a closed native fence", async (marker) => {
       const text = `# Heading\n${"Detailed explanation of the change. ".repeat(50)}\n\`\`\`python\n${marker}python\nx=1\n${marker}\n\`\`\`\n\`\`\`bash\nprintf example\n\`\`\``;
       for (const enabled of [false, true]) {
         if (enabled) process.env.M365_LONG_ANSWER_GUARD = "1";
@@ -1750,6 +1752,98 @@ describe("Opus 4.8 on an account that can't serve it (§24, §36)", () => {
   });
 });
 
+describe("A scenario the account isn't licensed for: a progress line and nothing else (#150)", () => {
+  // What a non-premium account gets for an ungated model under `officeweb` or the
+  // paid scenario: `Success`, no text, an EarlyProgress message (hypotheses §61 F170).
+  const PROGRESS_ONLY = { fullText: "", contentOrigin: "EarlyProgress", messageType: "Progress" };
+  const tools = [{ type: "function", function: { name: "bash", parameters: { type: "object", properties: { command: { type: "string" } } } } }];
+  const ENV = ["M365_TRANSPORT", "M365_SCENARIO", "M365_NO_BACKOFF", "M365_NO_AUTO_REAUTH"] as const;
+  const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+
+  beforeEach(() => {
+    for (const k of ENV) delete process.env[k]; // the backoff must be live to show it isn't started
+    scripted.refreshAgents = 0;
+  });
+  afterEach(() => {
+    for (const k of ENV) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    scripted.queue = [];
+    noteRequestOutcome(false, "");
+  });
+
+  async function send(model: string, { stream = false, withTools = false } = {}) {
+    scripted.result = null;
+    scripted.models = [];
+    scripted.agentFlags = [];
+    scripted.queue = [PROGRESS_ONLY, PROGRESS_ONLY, PROGRESS_ONLY];
+    return respond(ChatCompletionRequest.parse({
+      model, stream, ...(withTools ? { tools } : {}),
+      messages: [{ role: "user", content: `hello ${Math.random()}` }],
+    }));
+  }
+
+  it("stops after one turn over StreamHub's default scenario, says what to set, and doesn't start the throttle backoff", async () => {
+    process.env.M365_TRANSPORT = "streamhub";
+    for (let i = 0; i < 3; i++) {
+      const res = await send("gpt-5.5");
+      expect(res.status).toBe(502);
+      const err = (await res.json()).error;
+      expect(err.code).toBe("scenario_not_served");
+      expect(err.message).toContain("under the officeweb scenario over StreamHub");
+      expect(err.message).toContain("M365_SCENARIO=OfficeWebIncludedCopilot");
+      expect(scripted.models).toEqual(["gpt-5.5"]);
+    }
+    expect(scripted.refreshAgents).toBe(0);
+    expect(isDegradationBackoff()).toBe(false);
+  });
+
+  it("…a tool request over StreamHub too, which never carries the agent there", async () => {
+    process.env.M365_TRANSPORT = "streamhub";
+    const res = await send("gpt-5.5", { withTools: true });
+    expect((await res.json()).error.code).toBe("scenario_not_served");
+    expect(scripted.agentFlags).toEqual([false]);
+  });
+
+  it("streams it as an error chunk", async () => {
+    process.env.M365_TRANSPORT = "streamhub";
+    const res = await send("m365-copilot", { stream: true });
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    const chunks = raw.split("\n").filter((l) => l.startsWith("data: ") && l !== "data: [DONE]").map((l) => JSON.parse(l.slice(6)));
+    expect(chunks.find((c) => c.error)?.error.code).toBe("scenario_not_served");
+    expect(scripted.models).toEqual(["m365-copilot"]);
+  });
+
+  it("does the same over Chathub when M365_SCENARIO names a scenario other than the included one", async () => {
+    process.env.M365_SCENARIO = "OfficeWebPaidCopilot";
+    const err = (await (await send("gpt-5.6")).json()).error;
+    expect(err.code).toBe("scenario_not_served");
+    expect(err.message).toContain("under the OfficeWebPaidCopilot scenario over Chathub");
+    expect(scripted.models).toEqual(["gpt-5.6"]);
+  });
+
+  it("keeps the empty-reply retries under the included scenario, and re-checks no agent for an agent-less request", async () => {
+    for (let i = 0; i < 3; i++) {
+      const res = await send("gpt-5.5");
+      expect((await res.json()).error.type).toBe("upstream_empty_response");
+      expect(scripted.models).toHaveLength(3);
+    }
+    expect(scripted.refreshAgents).toBe(0);
+    // The control: on this path three empty conversations do start the backoff.
+    expect(isDegradationBackoff()).toBe(true);
+  });
+
+  it("leaves a request that carries the agent on the empty-reply path, with its one agent re-check", async () => {
+    process.env.M365_SCENARIO = "officeweb";
+    const res = await send("gpt-5.5", { withTools: true });
+    expect((await res.json()).error.type).toBe("upstream_empty_response");
+    expect(scripted.agentFlags).toEqual([true, true, true]);
+    expect(scripted.refreshAgents).toBe(1);
+  });
+});
+
 describe("Priority access (Opus 5.5, Sonnet 5.5): OutOfCredits, remembering it, metering, the opt-in fallback (#18)", () => {
   const tools = [{ type: "function", function: { name: "bash", parameters: { type: "object", properties: { command: { type: "string" } } } } }];
   const WEEKLY = "You\u2019ve used your available priority access to the Opus model for the week. You can choose another available model or wait until Monday to use the Opus model again.";
@@ -1794,6 +1888,42 @@ describe("Priority access (Opus 5.5, Sonnet 5.5): OutOfCredits, remembering it, 
     expect(err.code).toBe("priority_access_exhausted");
     expect(err.param).toBe("week");
     expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
+  });
+
+  it("reports the account's daily turns left in usage", async () => {
+    scripted.queue = [{ ...CALL, metering: { ...CALL.metering, TotalTurnUsageDaily: 7 } }];
+    const usage = (await (await send()).json()).usage;
+    expect(usage.x_m365_total_turns_daily_remaining).toBe(7);
+  });
+
+  it("429s the daily turn limit once for the whole account, with no fallback model", async () => {
+    process.env.M365_OPUS_FALLBACK_MODEL = "claude-opus-4.8";
+    const LIMIT = "You\u2019ve used your daily chat limit. Please try again tomorrow.";
+    scripted.queue = [{ fullText: LIMIT, result: { value: "OutOfCredits", message: LIMIT, errorCode: "TotalTurnDailyQuotaExhausted" } }];
+    const res = await send();
+    expect(res.status).toBe(429);
+    const err = (await res.json()).error;
+    expect(err.code).toBe("daily_turn_quota_exhausted");
+    expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(scripted.models).toEqual(["claude-opus"]); // no fallback turn
+    // Every chat model is refused alike, so the next request on another model stays local.
+    const next = await send("gpt-5.5", "another task");
+    expect(next.status).toBe(429);
+    expect((await next.json()).error.code).toBe("daily_turn_quota_exhausted");
+    expect(scripted.models).toEqual([]);
+  });
+
+  it("doesn't take an answer that quotes the daily-limit refusal for the refusal", async () => {
+    const LIMIT = "You\u2019ve used your daily chat limit. Please try again tomorrow.";
+    const quoting = "```bash\necho \"" + LIMIT + "\"\n```";
+    scripted.queue = [{ fullText: quoting, result: { value: "Success", message: quoting } }, CALL];
+    const res = await send("gpt-5.5");
+    expect(res.status).toBe(200);
+    expect((await res.json()).choices[0].message.tool_calls).toHaveLength(1);
+    // Nothing was remembered: the next request still reaches M365.
+    const next = await send("gpt-5.5", "another task");
+    expect(next.status).toBe(200);
+    expect(scripted.models).toEqual(["gpt-5.5"]);
   });
 
   it("then answers later metered Opus requests itself, without an M365 turn", async () => {
@@ -1919,6 +2049,22 @@ describe("Priority access (Opus 5.5, Sonnet 5.5): OutOfCredits, remembering it, 
     expect(usage.x_m365_sonnet55_daily_remaining).toBe(79);
     expect(usage.x_m365_sonnet55_weekly_remaining).toBe(149);
     expect(usage.x_m365_opus_daily_remaining).toBe(12);
+  });
+
+  it("surfaces GPT-6.1 Sol's and GPT-6.2 Sol's allowances in usage when the map has them (§27 F67, §45 F121)", async () => {
+    scripted.queue = [{
+      fullText: "```bash\nls\n```",
+      metering: {
+        GPT61SolQueryDaily: 34, GPT61SolQueryDailyWord: 40, GPT61SolQueryWeekly: 69, GPT61SolQueryWeeklyWord: 75,
+        GPT62SolQueryDaily: 39, GPT62SolQueryDailyWord: 40, GPT62SolQueryWeekly: 71, GPT62SolQueryWeeklyWord: 75,
+      },
+    }];
+    const usage = (await (await send("gpt-6.2-sol")).json()).usage;
+    expect(usage.x_m365_gpt61sol_daily_remaining).toBe(34);
+    expect(usage.x_m365_gpt61sol_weekly_remaining).toBe(69);
+    expect(usage.x_m365_gpt62sol_daily_remaining).toBe(39);
+    expect(usage.x_m365_gpt62sol_weekly_remaining).toBe(71);
+    expect(usage.x_m365_opus_daily_remaining).toBeUndefined();
   });
 
   it("keeps the Sonnet 5.5 and Opus walls apart", async () => {
@@ -2568,6 +2714,12 @@ describe("a PowerShell command that lost a [Type]: to M365's post-processing (§
     expect(res.status).toBe(502);
     expect((await res.json()).error.type).toBe("damaged_tool_call");
     expect(scripted.runs).toBe(2);
+  });
+
+  it("says beside the re-sent call what the first reply said, not its answer to the proxy (§64 F181)", async () => {
+    scripted.queue = [{ fullText: `I'll set the port to 8080.\n\n${damaged}` }, { fullText: `Resending with the full .NET type name.\n\n${whole}` }];
+    const res = await ask();
+    expect((await res.json()).choices[0].message.content).toBe("I'll set the port to 8080.");
   });
 
   it("leaves an intact static call alone", async () => {
@@ -3438,6 +3590,37 @@ describe("the model's chain of thought as reasoning_content", () => {
     const call = deltas.findIndex((d) => d.tool_calls);
     expect(call).toBeGreaterThan(deltas.findIndex((d) => d.reasoning_content));
     expect(deltas.some((d) => d.content)).toBe(false);
+  });
+
+  it("puts what the model says it's doing beside the call, as Codex shows its own models' commentary", async () => {
+    const reply = "I'll list the files first.\n\n```bash\nls\n```\n\nThat will show a.txt.";
+    scripted.queue = [{ fullText: reply }];
+    const deltas = await deltasOf(await ask({ stream: true, tools }));
+    expect(deltas.filter((d) => d.content).map((d) => d.content)).toEqual(["I'll list the files first."]);
+    expect(deltas.findIndex((d) => d.content)).toBeLessThan(deltas.findIndex((d) => d.tool_calls));
+    scripted.queue = [{ fullText: "```bash\n# Check what's here\nls\n```" }];
+    const { message } = (await (await ask({ tools })).json()).choices[0];
+    expect(message).toMatchObject({ content: "Check what's here", tool_calls: [expect.objectContaining({ type: "function" })] });
+    process.env.M365_NO_NARRATION = "1";
+    try {
+      scripted.queue = [{ fullText: reply }];
+      expect((await (await ask({ tools })).json()).choices[0].message.content).toBeNull();
+    } finally {
+      delete process.env.M365_NO_NARRATION;
+    }
+  });
+
+  it("streams a Cowork turn's steps, the tool calls of the runtime's own agent, as they start", async () => {
+    process.env.M365_BACKENDS = "chat,cowork";
+    try {
+      const steps = ["- web_search: Node.js LTS\n", "- Bash: Calculate the exact power of two\n"];
+      scripted.queue = [{ fullText: "Done.", reasoning: steps }];
+      const deltas = await deltasOf(await ask({ stream: true, model: "gpt-6.2-astra(cowork)" }));
+      expect(deltas.filter((d) => d.reasoning_content).map((d) => d.reasoning_content)).toEqual(steps);
+      expect(deltas.findIndex((d) => d.reasoning_content)).toBeLessThan(deltas.findIndex((d) => d.content));
+    } finally {
+      delete process.env.M365_BACKENDS;
+    }
   });
 
   it("returns it as message.reasoning_content when the request doesn't stream", async () => {

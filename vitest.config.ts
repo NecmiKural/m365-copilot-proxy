@@ -1,9 +1,26 @@
 import { defineConfig } from "vitest/config";
 
+/** Vite hands a `.mjs` script to V8 with its `#!` line intact, and V8 rejects it
+ *  ("Invalid or unexpected token"), so a shebang script's test never loads.
+ *  Upstream's `scripts/chathub-tones.mjs` carries one (`scripts/metering.mjs`
+ *  too); strip it before the transform when it is the first line. */
+const stripShebang = () => ({
+  name: "strip-shebang",
+  enforce: "pre" as const,
+  transform(code: string) {
+    if (!code.startsWith("#!")) return null;
+    const end = code.indexOf("\n");
+    return { code: end === -1 ? "" : code.slice(end + 1), map: null };
+  },
+});
+
 export default defineConfig({
   test: {
     projects: [
-      { test: { name: "unit", exclude: ["**/node_modules/**", "**/.test-tmp/**", "**/settlement-native.test.ts"] } },
+      {
+        plugins: [stripShebang()],
+        test: { name: "unit", exclude: ["**/node_modules/**", "**/.test-tmp/**", "**/settlement-native.test.ts"] },
+      },
       {
         test: {
           name: "settlement-native",
