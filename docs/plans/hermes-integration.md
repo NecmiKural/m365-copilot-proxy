@@ -69,9 +69,9 @@ never recorded (S45). Everything needed to continue is in this file and the
 external `runtime/` folder.
 
 **State at this handoff**
-- Production: `m365-proxy-daily`, branch `daily`, deploy 16 `85d53d1`
-  (2026-12-01; later commits are plan documentation only), PID `15548` started
-  from that build, `/health` 200.
+- Production: `m365-proxy-daily`, branch `daily`, deploy 17 `fb82a70`
+  (2026-12-01; later commits are plan documentation only), PID `22220` started
+  from that build, `/health` 200 and `/v1/quota` serving observed counters.
 - Deploy 15 merged upstream `fb80ac5` (144 commits) into `dev/integration` and
   then into `daily`; the earlier drift is closed. Deploy 14 (2026-11-22) stays
   recorded retroactively and has no rollback tag (S45).
@@ -87,10 +87,10 @@ external `runtime/` folder.
 
 **Next steps, in order**
 1. Phase 15 round 3 shortlist, in this order (details in
-   `runtime/reports/phase15-round3-candidates.txt`): the quota endpoint built
-   from the counters the proxy already parses; then the retry-storm measurement
-   that decides the agent-client stream error mode; then UA-independent lean
-   tool descriptions or the >12-tool telemetry, by that measurement.
+   `runtime/reports/phase15-round3-candidates.txt`): the quota endpoint is done
+   (deploy 17); next is the retry-storm measurement that decides the
+   agent-client stream error mode, then UA-independent lean tool descriptions or
+   the >12-tool telemetry, by that measurement.
 2. Production trend after deploy 16: `H53-missing` should appear in
    `observations.jsonl` the first time a truthful refusal is answered once;
    check the next window for its rate and for dropped recovery counts.
@@ -176,6 +176,7 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 | S42, cached priority-access observation gap | COMPLETE, deployed (thirteenth deploy) | Early `priority_access_exhausted` 429s now record content-free `request`, `throttle`, and zero-remaining `priority_quota` observations without contacting M365. RED/GREEN regression, build, full Vitest, and core/proxy-lib TypeScript checks pass. External evidence: `runtime/reports/s42-red-test.txt`, `runtime/reports/s42-green-test.txt`, and `runtime/reports/s42-validation.txt`. |
 | Thirteenth production deploy (S42) | COMPLETE | 2026-11-13: tag `daily-backup-20261113` = `7983e8b`; upstream `main` unchanged; `dev/integration` merged `--no-ff` as `6c114d0`; install, build, full Vitest (521 passed, 6 skipped) and core/proxy-lib tsc pass; change present in `packages/proxy/.output`; 4141 restarted via scheduled task, PID 29996 -> 2072, `/health` 200, live chat OK. |
 | Deploy 14 (2026-11-22, recorded retroactively) | COMPLETE, undocumented at the time | `daily` reached `edf16d7` through PRs #70, #114, #115, #116 (ours), #141 (upstream log rotation) and #142-#144 plus their upstream wave (#134, #105, the rolling debug-log window), 198 commits beyond the thirteenth deploy. Production restarted at 2026-11-22 02:22:29 on that commit (PID 77252, `/health` 200). No Status row, no `daily-backup-20261122` tag and no Invariants update were made then (S45); the tag is deliberately not created retroactively, because it would misstate the rollback point, so `daily-backup-20261113` stays the newest. |
+| Deploy 17 (2026-12-01, GET /v1/quota) | COMPLETE | `bb90574` records every `throttling.metering` block the session parses (`noteMeteredAllowances`) and exposes `GET /v1/quota`: the last map verbatim, one daily/weekly reading per metered budget with `observed_at`, and every priority-access wall in force with `resets_at`. Nothing is estimated: an unobserved budget is absent, an omitted side is `null`, and before the first metered turn the document is empty rather than zero (Decision 2, Phase 3). README documents the endpoint. Four RED/GREEN tests (`quota.test.ts`) plus a route test; full Vitest 1282 passed / 10 skipped / 0 failed and core+proxy-lib tsc pass. Live on 4142: empty before a turn, then Opus 40/75, Sonnet 5.5 80/150, GPT-6.1 and GPT-6.2 Sol 40/75 with a 48-key metering map after one `gpt-5.5-think-deeper` turn (two `claude-*` attempts returned an empty upstream response and spent nothing). Tag `daily-backup-20261201c` = `fb82a70`; 4141 PID 15548 -> 22220, `/health` 200, `/v1/quota` live, live chat `DEPLOY17_OK`. |
 | Deploy 16 (2026-12-01, S43 capability gate) | COMPLETE | `e599763` reads the capability a first-person refusal names and checks it against the request's tools; a shell also covers file reading and writing, so the Phase 11 T3 reply keeps its full recovery. When the named capability is really absent, the handler answers once with a prompt that names the offered tools, records rule `H53-missing`, and stops; `M365_NO_CAPABILITY_GATE=1` restores the old path. Three RED tests became GREEN (accurate refusal = 1 re-ask, the same refusal with a shell = the existing 2, missing file writing named on its own); full Vitest 1275 passed / 10 skipped / 0 failed and core+proxy-lib tsc pass. Live on isolated 127.0.0.1:4142 with the exact six-tool pi shape, the model called `ls` on turn 0 both times, so the refusal itself did not reproduce and the gate has unit coverage only. Tag `daily-backup-20261201b` = `85d53d1`; 4141 PID 64856 -> 15548, `/health` 200, live chat `DEPLOY16_OK`. |
 | Deploy 15 (2026-12-01, upstream 144 commits) | COMPLETE | Tag `daily-backup-20261201` = `5d10cfd`; `upstream/main` (`fb80ac5`, PR #171) merged into `dev/integration` as `563fc6f` (only `docs/hypotheses.md` conflicted: upstream §60-§67 first, our §46-§56 after); two merge defects fixed on top: `53f583e` reads a glued fence as two calls only when both names are shell tools (our S3/F1 split vs upstream's #139 `:::::write_file` rule, see S46) and `a30ef8b` makes the new cert tests path-neutral and strips a script shebang before the test transform (`scripts/chathub-tones.test.mjs` never loaded, S47). `dev/integration` merged `--no-ff` into `daily` as `4aa7686`; install, build, full Vitest (1272 passed, 10 skipped, 0 failed) and core/proxy-lib tsc pass; the bundle carries `M365_WORK_IQ` and the shell-only split; 4141 PID 77252 -> 64856, `/health` 200, live chat `DEPLOY15_OK`. |
 | Phase 17, Android automation | COMPLETE, A1-A5 PASS; MobileUse coordinate mismatch diagnosed | mobile-mcp passed element listing, Settings launch, one-level navigation, search input/result, and screenshot capture. MobileUse was inspected read-only and `.env` remained unchanged. Its Qwen3 parser does rescale 999x999 coordinates to the 2048x2732 device, but M365 renders the screenshot at 768x1024; treating that non-square image as normalized 999x999 produces the observed wrong Clock taps near (453,1116). Recommended client mapping uses the actual sent image dimensions: x/768*2048 and y/1024*2732, retaining 999 normalization only for backends that guarantee it. External evidence: `runtime/reports/phase17-summary.txt` and `runtime/reports/phase17-*`. Production 4141 was unchanged. |
@@ -202,11 +203,12 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 ## Invariants
 
 - Production checkout: `m365-proxy-daily`, branch `daily`, clean; the running
-  bundle was built at deploy 16 (`85d53d1`) and every commit after it touches
-  only this plan. Rollback tags: `daily-backup-20261201b` = `85d53d1`,
-  `daily-backup-20261201` = `5d10cfd` and `daily-backup-20261113` = `7983e8b`. Parallel tool
+  bundle was built at deploy 17 (`fb82a70`) and every commit after it touches
+  only this plan. Rollback tags: `daily-backup-20261201c` = `fb82a70`,
+  `daily-backup-20261201b` = `85d53d1`, `daily-backup-20261201` = `5d10cfd` and
+  `daily-backup-20261113` = `7983e8b`. Parallel tool
   calls stay off unless `M365_PARALLEL_TOOLS=1`.
-- Production port 4141 runs PID `15548` (deploy 16, started 2026-12-01; it
+- Production port 4141 runs PID `22220` (deploy 17, started 2026-12-01; it
   changes on every restart, so read the current LISTENING PID and record it
   before a run) and returns HTTP 200.
 - Rollback tags for the earlier deploys run from `daily-backup-20261110`
