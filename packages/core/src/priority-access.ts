@@ -262,6 +262,21 @@ export function activePriorityAccessExhaustion(key: string, now: Date = new Date
   return exhaustions.get(key) ?? null;
 }
 
+/** Every exhaustion still in force, in the order the map holds them. */
+export function listActivePriorityAccessExhaustions(
+  now: Date = new Date(),
+): Array<{ key: string; exhaustion: PriorityAccessExhaustion }> {
+  const active: Array<{ key: string; exhaustion: PriorityAccessExhaustion }> = [];
+  for (const [key, exhaustion] of exhaustions) {
+    if (exhaustion.resetsAt <= now) {
+      exhaustions.delete(key);
+      continue;
+    }
+    active.push({ key, exhaustion });
+  }
+  return active;
+}
+
 /** Forget it. For tests. */
 export function resetPriorityAccessState(): void {
   exhaustions.clear();

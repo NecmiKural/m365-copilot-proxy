@@ -1,4 +1,4 @@
-import { type ModelSessionOptions, enabledBackends, formatModelId, getAvailableModels, listModelEntries, runtimeCatalog } from "@m365-copilot/core";
+import { type ModelSessionOptions, enabledBackends, formatModelId, getAvailableModels, listModelEntries, quotaSnapshot, runtimeCatalog } from "@m365-copilot/core";
 import { ChatCompletionRequest } from "./schemas.js";
 import { SessionPool, handleChatCompletion } from "./handler.js";
 import { ImageGenerationRequest, handleImageGeneration } from "./images.js";
@@ -53,6 +53,12 @@ const MAX_OUTPUT_TOKENS = Number(process.env.M365_MAX_OUTPUT_TOKENS) || 1_000_00
  *  advertises the window it names, when measured. Cowork and Code list what the
  *  agent runtime's catalog has now (kept 10 min; the built-in table when it
  *  can't be read). */
+/** The counters the proxy has been told about: allowances, the last metering
+ *  map, and any budget that is used up right now. Nothing here is estimated. */
+export function buildQuotaPayload() {
+  return quotaSnapshot();
+}
+
 export async function buildModelsPayload() {
   const created = Math.floor(Date.now() / 1000);
   const backends = enabledBackends();
@@ -159,6 +165,10 @@ export function createApp(sessionOptions: ModelSessionOptions = {}): FetchApp {
 
     if (method === "GET" && pathname === "/v1/models") {
       return withCors(json(200, await buildModelsPayload()));
+    }
+
+    if (method === "GET" && pathname === "/v1/quota") {
+      return withCors(json(200, buildQuotaPayload()));
     }
 
     if (method === "POST" && pathname === "/v1/chat/completions") {
