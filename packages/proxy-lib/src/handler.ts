@@ -41,6 +41,7 @@ import {
   parseToolCalls,
   validateToolArguments,
   looksLikeConfabulation,
+  missingCapabilities,
   looksLikeHallucinatedCompletion,
   looksLikeRemoteArtifactCompletion,
   truncateAtFabricatedToolResponse,
@@ -211,6 +212,18 @@ function recoveryPrompt(body: ChatBody, reason: "confab" | "remote" | "halluc", 
   return `${correction}\n\nUse ONE fenced tool call with an exact tool name and the argument format below, then wait for its <tool_response>. Output only that single tool block, nothing else.\n\n${definitions}`;
 }
 
+
+/** A refusal that names a capability this request does not provide is accurate:
+ *  answer it once with the tools that are here instead of asking again blindly.
+ *  Two blind re-asks cost two M365 turns and changed nothing (S43). */
+function missingCapabilityPrompt(body: ChatBody, missing: string[]): string {
+  const choice = body.tool_choice;
+  const tools = typeof choice === "object"
+    ? (body.tools ?? []).filter(t => t.function.name === choice.function.name)
+    : (body.tools ?? []);
+  const offered = tools.map(t => `\`${t.function.name}\``).join(", ");
+  return `This request does not provide ${missing.join(" or ")}, so that part of the answer was correct: do not ask for it again and do not wait for it. The tools this request does provide are ${offered}. Do what the task allows with those tools now.\n\nUse ONE fenced tool call with an exact tool name and the argument format below, then wait for its <tool_response>. Output only that single tool block, nothing else. Never claim a command ran or a test passed.\n\n${toolsBlock(tools)}`;
+}
 
 // --- Per-conversation state ---
 
@@ -1655,9 +1668,16 @@ export async function handleChatCompletion(
       const halluc = !everActed && looksLikeHallucinatedCompletion(judged);
       if (!confab && !remoteArtifact && !halluc) break;
       recoveryAttempted = true;
+      // A refusal that names a capability no tool here provides is accurate
+      // (S43); answer it once with the offered tools and stop there.
+      const capabilityGap = confab && !remoteArtifact && process.env.M365_NO_CAPABILITY_GATE !== "1"
+        ? missingCapabilities(judged, body.tools ?? [])
+        : [];
       const normalizedJudged = (judged ?? "").toLocaleLowerCase("en-US")
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
-      const recoveryRule = parallelToolCalls &&
+      const recoveryRule = capabilityGap.length > 0
+        ? "H53-missing"
+        : parallelToolCalls &&
           /\b(?:runtime|policy)\b[^.\n]{0,80}\b(?:one|exactly one)\b[^.\n]{0,40}\btool call\b/.test(normalizedJudged)
         ? "parallel-limit"
         : afterToolResult &&
@@ -1673,7 +1693,11 @@ export async function handleChatCompletion(
       const retryKind = remoteArtifact ? "Remote artifact completion" : confab ? "Confabulation" : "Hallucinated completion";
       const fullGiveUpRecovery =
         confab && !process.env.M365_NO_GIVEUP_FULL_RESEND;
-      if (fullGiveUpRecovery) {
+      if (capabilityGap.length > 0) {
+        // One bounded re-ask that says what IS available, not two blind resends.
+        text = missingCapabilityPrompt(body, capabilityGap);
+        log.info(`Refusal names ${capabilityGap.join(" and ")}, which this request does not provide — asking once with the tools that are here`);
+      } else if (fullGiveUpRecovery) {
         // H45: a delta continuation can outlive M365's retained tool contract.
         // Recover outside that state by replaying the complete client-held
         // history and tool definitions in a fresh upstream conversation
@@ -1687,7 +1711,7 @@ export async function handleChatCompletion(
         text = recoveryPrompt(body, remoteArtifact ? "remote" : confab ? "confab" : "halluc", everActed);
       }
       // The full resend is the history itself, nothing to re-send it with.
-      const retry = await runBuffered(undefined, { forcing: !fullGiveUpRecovery });
+      const retry = await runBuffered(undefined, { forcing: !fullGiveUpRecovery || capabilityGap.length > 0 });
       if ("error" in retry) return { kind: "error", resp: retry.error };
       conv.sentMessageCount = body.messages.length;
       fullText = stopAtFabricatedResult(retry.fullText);
@@ -1696,6 +1720,7 @@ export async function handleChatCompletion(
       ({ parsed, judged } = parseReply(fullText, body.tools));
       observe("recovery_result", { hasToolCalls: parsed.hasToolCalls });
       log.info(`After forcing retry: hasToolCalls=${parsed.hasToolCalls}, count=${parsed.toolCalls.length}`);
+      if (capabilityGap.length > 0) break;
     }
     if (recoveryAttempted && !parsed.hasToolCalls) {
       observe("final_without_tool_after_recovery");

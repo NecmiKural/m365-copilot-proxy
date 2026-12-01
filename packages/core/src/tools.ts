@@ -933,3 +933,59 @@ export function parseToolCalls(text: string, tools?: ToolDef[]): ParseResult {
     textContent: remaining || null,
   };
 }
+
+/** Capabilities a refusal can name, and the tool names that would provide each. */
+const SHELL_TOOL = /^(?:bash|sh|shell|zsh|terminal|cmd|powershell|pwsh|command|run|exec|execute|run_command|run_terminal_cmd|execute_command|execute_bash|shell_exec|system|exec_command|shell_command)$|(?:^|__)exec$/i;
+
+const CAPABILITY_TOOLS: ReadonlyArray<{ capability: string; named: RegExp; provided: RegExp; shellProvides?: boolean }> = [
+  {
+    capability: "command execution",
+    named: /\b(?:command[- ]execution|command or shell|shell (?:runner|execution|access)|execute (?:commands?|tests?|scripts?)|run (?:commands?|tests?|scripts?)|terminal|powershell|bash)\b/,
+    provided: SHELL_TOOL,
+  },
+  {
+    capability: "file writing",
+    named: /\b(?:file[- ]writing|write (?:files?|to (?:a )?file)|edit (?:files?|the file)|modify (?:files?|the file|the repository|the repo))/,
+    provided: /(?:write|edit|patch|apply_patch|create|str_replace|insert)/i,
+    // A shell writes files too (`cat > file`), so its presence closes this gap.
+    shellProvides: true,
+  },
+  {
+    capability: "file reading",
+    named: /\b(?:read (?:files?|the file)|file (?:reading|access))/,
+    provided: /(?:read|cat|view|open|ls|list|grep|find|glob|search)/i,
+    // Likewise for reading (`cat`, `grep`, `ls`).
+    shellProvides: true,
+  },
+];
+
+/**
+ * The capabilities a first-person refusal names that no tool in this request
+ * provides, e.g. ["command execution"].
+ *
+ * A refusal such as "the file and command-execution tools described in the task
+ * are not available in this runtime" is accurate when the request offers only
+ * file tools: re-asking the same way cannot change it, and each attempt spends
+ * an M365 turn (S43, 2026-11-30). Naming the capability lets the caller answer
+ * once with the tools that ARE there instead of asking again blindly. A claim
+ * about a capability the request does provide is a real confabulation and is
+ * left to the recovery path.
+ */
+export function missingCapabilities(text: string | null, tools: ToolDef[]): string[] {
+  if (!text) return [];
+  const normalized = text
+    .toLocaleLowerCase("en-US")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ı/g, "i");
+  const names = tools.map((tool) => tool.function?.name ?? "");
+  const hasShell = names.some((name) => SHELL_TOOL.test(name));
+  const missing: string[] = [];
+  for (const entry of CAPABILITY_TOOLS) {
+    if (!entry.named.test(normalized)) continue;
+    if (names.some((name) => entry.provided.test(name))) continue;
+    if (entry.shellProvides && hasShell) continue;
+    missing.push(entry.capability);
+  }
+  return missing;
+}

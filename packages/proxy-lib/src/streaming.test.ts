@@ -3389,12 +3389,12 @@ describe("capability-aware existing recovery", () => {
     remote: "A remote artifact or download link is not evidence that the requested change was applied. Do not offer a remote patch or artifact as a completed change; use only a provided tool whose definition supports the requested action.",
     halluc: "No tool ran this turn. Do not claim the requested action completed without a confirming <tool_response>.",
   };
-  async function send(stream: boolean, tools: any[], reply: string, choice: any = "auto", followup = "All set.", messages: any[] = [{ role: "user", content: "Use stage_skill for the requested task." }]) {
+  async function send(stream: boolean, tools: any[], reply: string, choice: any = "auto", followup = "All set.", messages: any[] = [{ role: "user", content: "Use stage_skill for the requested task." }], extra: Array<{ fullText: string }> = []) {
     scripted.result = null;
     scripted.fullText = undefined;
     scripted.deltas = [];
     scripted.texts = [];
-    scripted.queue = [{ fullText: reply }, { fullText: followup }];
+    scripted.queue = [{ fullText: reply }, { fullText: followup }, ...extra];
     const res = await handleChatCompletion(ChatCompletionRequest.parse({ model: "gpt-5.6-think-deeper", stream, tools, tool_choice: choice, messages }), new SessionPool());
     const wire = await res.text();
     const chunks = stream ? wire.split("\n").filter(l => l.startsWith("data: ") && l !== "data: [DONE]").map(l => JSON.parse(l.slice(6))) : [JSON.parse(wire)];
@@ -3545,6 +3545,42 @@ describe("capability-aware existing recovery", () => {
       expect(scripted.texts[1]).not.toMatch(/command really ran|install|```bash/);
     });
   }
+
+  // S43 (2026-11-30): onerig's pi lane offered read/grep/find/ls/edit/write and no
+  // shell. The model said exactly that, and two blind re-asks burned two turns
+  // of M365 quota before the same refusal came back.
+  const fileTools = [
+    { type: "function", function: { name: "read", parameters: { type: "object", properties: { path: { type: "string" } } } } },
+    { type: "function", function: { name: "grep", parameters: { type: "object", properties: { pattern: { type: "string" } } } } },
+    { type: "function", function: { name: "find", parameters: { type: "object", properties: { glob: { type: "string" } } } } },
+    { type: "function", function: { name: "ls", parameters: { type: "object", properties: { path: { type: "string" } } } } },
+    { type: "function", function: { name: "edit", parameters: { type: "object", properties: { path: { type: "string" }, oldText: { type: "string" }, newText: { type: "string" } } } } },
+    { type: "function", function: { name: "write", parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } } } } },
+  ];
+  const S43_REFUSAL = "I can’t modify or test the repository because the file and command-execution tools described in the task are not available in this runtime. No files were changed.";
+  const S43_TASK = [{ role: "user", content: "Add a subtract(a, b) function to calc.py and a unittest for it in test_calc.py." }];
+
+  it("S43: an accurate refusal gets one re-ask that names the offered tools, not two blind ones", async () => {
+    await send(false, fileTools, S43_REFUSAL, "auto", S43_REFUSAL, S43_TASK, [{ fullText: S43_REFUSAL }]);
+    expect(scripted.texts).toHaveLength(2);
+    expect(scripted.texts[1]).toContain("does not provide command execution");
+    expect(scripted.texts[1]).toContain("read");
+    expect(scripted.texts[1]).toContain("`edit`");
+    expect(scripted.texts[1]).toContain("Never claim a command ran");
+  });
+
+  it("S43: the same refusal keeps its two re-asks when a shell tool is offered", async () => {
+    await send(false, [shell, ...fileTools], S43_REFUSAL, "auto", S43_REFUSAL, S43_TASK, [{ fullText: S43_REFUSAL }]);
+    expect(scripted.texts).toHaveLength(3);
+    expect(scripted.texts[1]).toBe(legacy.confab);
+  });
+
+  it("S43: a missing file-writing capability is named separately from a shell", async () => {
+    const readOnly = fileTools.filter((t) => !["edit", "write"].includes(t.function.name));
+    await send(false, readOnly, "I can't write the file because no file writing tool is available in this session.", "auto", "I can't write the file because no file writing tool is available in this session.", S43_TASK, [{ fullText: "no call" }]);
+    expect(scripted.texts).toHaveLength(2);
+    expect(scripted.texts[1]).toContain("does not provide file writing");
+  });
 });
 
 describe("the model's chain of thought as reasoning_content", () => {
