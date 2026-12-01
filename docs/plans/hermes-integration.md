@@ -86,17 +86,17 @@ external `runtime/` folder.
   `final_without_tool_after_recovery` (S43).
 
 **Next steps, in order**
-1. Feature backlog stays the Phase 15 shortlist: Anthropic/Responses
-   compatibility, a quota endpoint fed by real observed counters, in-band
-   streaming error classification, and expanded snapshot/delta fixtures. The
-   user picks.
-2. Production observation trend after deploy 16: the `H53-missing` rule will
-   appear in `observations.jsonl` the first time a truthful refusal is answered
-   once; a scan of the next window shows whether the rule fires and whether
-   recovery counts drop.
-3. Open integration rows that no phase covers yet: S7 (success sentinel without
-   the requested calls), S8/S24 (parallel one-call claim), S38 (a continuation
-   turn that drops `browser_exec`).
+1. Phase 15 round 3 shortlist, in this order (details in
+   `runtime/reports/phase15-round3-candidates.txt`): the quota endpoint built
+   from the counters the proxy already parses; then the retry-storm measurement
+   that decides the agent-client stream error mode; then UA-independent lean
+   tool descriptions or the >12-tool telemetry, by that measurement.
+2. Production trend after deploy 16: `H53-missing` should appear in
+   `observations.jsonl` the first time a truthful refusal is answered once;
+   check the next window for its rate and for dropped recovery counts.
+3. Open integration rows no phase covers yet: S7 (success sentinel without the
+   requested calls), S8/S24 (parallel one-call claim), S38 (a continuation turn
+   that drops `browser_exec`).
 
 **How the work is run**
 - Roles: a supervisor plans, writes self-contained briefs, verifies evidence
@@ -135,7 +135,7 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 
 | Phase or step | Status | Evidence or commit |
 |---|---|---|
-| Phase 15, contribution review round 2 | COMPLETE, candidates only | Re-reviewed Phase 5 ideas 4-10, upstream `main`, PR #46, PR #90, and all watch-list repositories. No upstream `main` movement and no implementation. Prioritised candidates: Anthropic/Responses compatibility, a real-counter quota endpoint, in-band streaming error classification, and snapshot/delta fixture expansion. External report: `runtime/reports/phase15-contribution-candidates.txt`. |
+| Phase 15, contribution review round 3 | COMPLETE, candidates only | Reviewed the Claude Code / Codex line that arrived with upstream `fb80ac5` (`docs/claude-code-codex.md`, `harness.ts`) against the current tree, plus a fresh head check of every watch-list repository (all unchanged since round 2). Upstream has no commits newer than the merge base. The two harness mechanisms the new work added are gated on `claude-cli`/`codex_*` user-agents, so Hermes, pi and onerig get neither the leaning nor the text-mode error; production shows 12 requests with 21 tools against upstream's measured ~12-tool disengage threshold. Re-ranked backlog: (1) quota endpoint from real counters, (2) agent-client stream error mode plus a machine-readable class (measure retry storms first), (3) UA-independent lean tool descriptions, (4) tool-count telemetry and guard, (5) snapshot/delta fixtures, (6) native Anthropic/Responses endpoints deferred behind copilot-api. External report: `runtime/reports/phase15-round3-candidates.txt`. |
 | Phase 14, production observation analysis | COMPLETE | 206 valid events over 2026-11-09 to 2026-11-11: 202 requests; H51 recovery 2/2 successful with tool calls; zero recovery-without-tool, argument-repair, observed 429, or fallback events. The Turkish unfinished-work wording in the debug log was followed by recorded H51 recovery, so no uncaught give-up wording and no new Issue tracker row were found. External reports: `runtime/reports/phase14-summary.txt`, `phase14-observations-summary.txt`, and `phase14-observations-analysis.txt`. |
 | Phase 16, image input and browser automation | COMPLETE, image coordinates and B1-B4 PASS | HTTP(S) and data-URL images preserve bytes through M365 `ImageFile` transport; PNG dimensions and original-coordinate guidance added in `c507a69`. Synthetic 2048x2732 and 1024x768 images returned exact expected coordinates with x/y ratios 1.0000. One bounded `browser_exec` call passed page reading, form submission, screenshot verification, and link navigation. Isolated ports 4142, 4169, and 9444 were closed; production 4141 remained healthy. External evidence: `runtime/reports/phase16-image-audit.txt`, `runtime/reports/phase16-browser-acceptance.txt`, and `runtime/reports/phase16-summary.txt`. |
 | Phase 13, reliability and quota observations | COMPLETE, G and C PASS | Added opt-in content-free JSONL observations with strict per-event allowlists, hashed conversation identifiers, shared one-backup rotation, request/recovery/validation/upstream/fallback/quota instrumentation, and the bounded `scripts/observations-summary.mjs` command. Build and core/proxy-lib TypeScript checks pass; full Vitest passed 517 tests with 6 skipped. Isolated loopback-only 4142 acceptance passed G once (`LONG_CHAIN_OK:8`) and C once (`HERMES_TOOL_LOOP_OK`). Seventeen live request events passed JSONL and content-safety checks with no prompt, response, command, path, key, sentinel, tool argument, or tool-result content. Debug logging grew, 4142 was closed, and production 4141 remained healthy and unchanged at PID 24328 on daily commit `a1cce74`. External evidence: `runtime/reports/phase13-verification.txt`, `runtime/reports/phase13-live-results.txt`, `runtime/reports/phase13-observations-summary.txt`, and `runtime/reports/phase13-observations-safety.txt`. |
