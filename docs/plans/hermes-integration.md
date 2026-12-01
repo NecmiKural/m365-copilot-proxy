@@ -60,34 +60,61 @@ evidence captured on 4 November 2026.
     production give-up/recovery rates are analysed from the observations.
 
 
-## Resume here (handoff, 2026-11-10)
+## Resume here (handoff, 2026-12-01)
 
-Work paused by the user on 2026-11-10 to save supervisor quota. Everything
-needed to continue is in this file and the external `runtime/` folder.
+Written by the supervisor on 2026-12-01, replacing the 2026-11-10 handoff.
+All four steps of that handoff are complete (Phase 17, S42, Phase 15,
+Phase 14; see Status), and a deploy wave landed on 2026-11-22 that this plan
+never recorded (S45). Everything needed to continue is in this file and the
+external `runtime/` folder.
 
-**State at pause**
-- Production: `m365-proxy-daily`, branch `daily`, 4141 (see Invariants for
-  commit and PID). All code from `dev/integration` is deployed; only plan
-  documentation landed after deploy 12.
-- `dev/integration` is clean and pushed. pi (worker) is idle; its
-  `gpt-5.6-think-deeper` daily priority quota was exhausted on 2026-11-10
-  and resets at 00:00 UTC.
-- No isolated 4142 process is running; no workspace timers are pending.
+**State at this handoff**
+- Production: `m365-proxy-daily`, branch `daily`, `edf16d7` (2026-11-22
+  02:22), PID `77252` started 02:22:29 from that commit, `/health` 200.
+- Deploy 14 shipped 198 commits on 2026-11-22 without a Status row, without a
+  `daily-backup-*` tag and without an Invariants update: PRs #70, #114,
+  #115 and #116 (ours), #141 (upstream log rotation) and #142-#144, plus the
+  upstream wave they carried
+  (#134 card deltas, #105 Selenium auth, rolling debug-log window, Windows
+  cache and log-trim fixes). No rollback point exists for it (S45).
+- `dev/integration` is a strict ancestor of `daily` (0 ahead, 198 behind).
+  Re-baseline it to `daily` by fast-forward before new work; no rewrite and no
+  force push is needed or permitted.
+- `upstream/main` is 144 commits ahead of `daily` (head `fb80ac5`, PR #171,
+  2026-11-29): fence handling for unclosed blocks and longer openers (#139),
+  metering (`metering.mjs`, E-METER), `M365_WORK_IQ=0`, commentary/narration
+  cleanup, GPT61/62SOL budgets, Windows cache publication under contention
+  (#144). Nothing of it is merged.
+- Production observations, 2026-11-13..2026-12-01: 424 requests, 157 cached
+  `priority_access_exhausted` 429s (expected: the day quota resets at 00:00
+  UTC), 81 upstream 502s of which 75 fall on 2026-11-18..2026-11-21 (S44),
+  2 recoveries (both H53, 0/2 returned a tool call) and 1
+  `final_without_tool_after_recovery` (S43).
 
 **Next steps, in order**
-1. Phase 17 finish (see its Status row): A1-A5 already PASS through mobile-mcp;
-   read MobileUse's screenshot resize/rescale code
-   (`C:/Users/NecmiKural/tools/mobile-use`, read-only), confirm why taps land
-   at about half scale, propose or apply a client-side coordinate mapping
-   without editing its `.env`; write `phase17-summary.txt`, update Status.
-2. Issue S42: record the early-return `priority_access_exhausted` 429 in
-   `observations.jsonl` (RED test, minimal fix, deploy).
-3. Phase 15: contribution review, second round (remaining Phase 5 ideas 4-10
-   plus a re-scan of upstream `main` and the watch-list); the user picks.
-4. Phase 14: summarise production `observations.jsonl` (`node
-   scripts/observations-summary.mjs --file
-   %USERPROFILE%/.config/opencode-m365/observations.jsonl`) and add every
-   uncaught give-up wording to the Issue tracker.
+1. Re-baseline `dev/integration` to `daily` and land this handoff.
+2. S43: the 2026-11-30 triple refusal. A full-mode request with six tools
+   answered "I can't modify or test the repository because the file and
+   command-execution tools described in the task are not available in this
+   runtime"; H53 detected it, both full-history recoveries in fresh
+   conversations returned the same refusal reworded, and the turn ended with
+   no tool call (`debug.log` 456957, 456968, 457019; observations
+   `82cd8993e026`). Both retries' chain of thought planned tool use
+   (task-observer, then ponytail), so the model reads the task as tool-driven
+   while judging the offered tools as different from the ones the task names.
+   Compare the offered tool names with the names the client prompt uses before
+   choosing a fix: a detector change cannot help when the belief is stable, and
+   naming the offered tools in the recovery prompt is the first candidate.
+   The debug log truncates prompts at 1000 chars and `M365_TRACE` is not
+   enabled in production, so the client prompt must be captured on isolated
+   4142 with the same client invocation.
+3. Decision (user): merge `upstream/main` (144 commits) into `daily` and deploy
+   under Decision 7, or fix S43 first. The upstream wave touches fence parsing
+   and commentary handling, which are the same code paths S43 depends on.
+4. Feature backlog stays the Phase 15 shortlist: Anthropic/Responses
+   compatibility, a quota endpoint fed by real observed counters, in-band
+   streaming error classification, and expanded snapshot/delta fixtures. The
+   user picks.
 
 **How the work is run**
 - Roles: a supervisor plans, writes self-contained briefs, verifies evidence
@@ -166,6 +193,7 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 | Phase 3, real token usage inventory | COMPLETE, no code change | Offline inspection found no real upstream input/output/total token field. Observed values are message counts, turn counts, classifier/routing metadata, priority-access turn allowances, or timestamps. OpenAI usage remains unchanged; no 4142 live request was warranted. H48: `docs/hypotheses.md`; external evidence: `runtime/reports/phase3-upstream-usage-inventory.txt`; analysis commit `0d2559d`. |
 | S42, cached priority-access observation gap | COMPLETE, deployed (thirteenth deploy) | Early `priority_access_exhausted` 429s now record content-free `request`, `throttle`, and zero-remaining `priority_quota` observations without contacting M365. RED/GREEN regression, build, full Vitest, and core/proxy-lib TypeScript checks pass. External evidence: `runtime/reports/s42-red-test.txt`, `runtime/reports/s42-green-test.txt`, and `runtime/reports/s42-validation.txt`. |
 | Thirteenth production deploy (S42) | COMPLETE | 2026-11-13: tag `daily-backup-20261113` = `7983e8b`; upstream `main` unchanged; `dev/integration` merged `--no-ff` as `6c114d0`; install, build, full Vitest (521 passed, 6 skipped) and core/proxy-lib tsc pass; change present in `packages/proxy/.output`; 4141 restarted via scheduled task, PID 29996 -> 2072, `/health` 200, live chat OK. |
+| Deploy 14 (2026-11-22, recorded retroactively) | COMPLETE, undocumented at the time | `daily` reached `edf16d7` through PRs #70, #114, #115, #116 (ours), #141 (upstream log rotation) and #142-#144 plus their upstream wave (#134, #105, the rolling debug-log window), 198 commits beyond the thirteenth deploy. Production restarted at 2026-11-22 02:22:29 on that commit (PID 77252, `/health` 200). No Status row, no `daily-backup-20261122` tag and no Invariants update were made then (S45); the tag is deliberately not created retroactively, because it would misstate the rollback point, so `daily-backup-20261113` stays the newest. |
 | Phase 17, Android automation | COMPLETE, A1-A5 PASS; MobileUse coordinate mismatch diagnosed | mobile-mcp passed element listing, Settings launch, one-level navigation, search input/result, and screenshot capture. MobileUse was inspected read-only and `.env` remained unchanged. Its Qwen3 parser does rescale 999x999 coordinates to the 2048x2732 device, but M365 renders the screenshot at 768x1024; treating that non-square image as normalized 999x999 produces the observed wrong Clock taps near (453,1116). Recommended client mapping uses the actual sent image dimensions: x/768*2048 and y/1024*2732, retaining 999 normalization only for backends that guarantee it. External evidence: `runtime/reports/phase17-summary.txt` and `runtime/reports/phase17-*`. Production 4141 was unchanged. |
 | Deploy 2026-11-10 (12) | COMPLETE | Phase 16: image input keeps original pixel coordinates (`c507a69`; 2048x2732 and 1024x768 markers returned at scale 1.0000), browser acceptance B1-B4 PASS; supervisor added a 15 s timeout and 20 MB cap to the new HTTP image fetch (`4aa05c9`); `upstream/main` had no new commits; `daily` merged as `f40715c`, pushed; backup tag `daily-backup-20261110`; build, tsc green, Vitest 520 passed, 0 failed; bundle checked; 4141 PID 57840 -> 29996, `/health` 200, live chat `DEPLOY12_OK`. |
 | Deploy 2026-11-09 (11) | COMPLETE | Phases 12-13: Windows acceptance kit, Windows phase-sweep, content-free reliability observations (`0f85d3f`, `0042195`, `97d073e`) plus `0b38be5` (summary-script shebang broke the CRLF production checkout); `upstream/main` had no new commits; `daily` merged as `2b94f49` and `bb8d827`, pushed; backup tag `daily-backup-20261109f`; build, tsc green, Vitest 517 passed, 0 failed; observations enabled in production; 4141 PID 24328 -> 57840 (an intermediate restart ran on a stale Nitro bundle, see S36), `/health` 200, live chat `DEPLOY11_OK`, `observations.jsonl` written with metadata only (no content). |
@@ -190,19 +218,17 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 ## Invariants
 
 - Production checkout: `m365-proxy-daily`, branch `daily`, commit
-  `6c114d0` (thirteenth deploy 2026-11-13; rollback tags `daily-backup-20261113`
-  = `7983e8b`, `daily-backup-20261110`
-  = `bb8d827`, `daily-backup-20261109f` = `a1cce74`, `daily-backup-20261109e` = `16c48e7`, `daily-backup-20261109d` =
-  `b3355f9`, `daily-backup-20261109c` =
-  `e279384`, `daily-backup-20261109b` =
-  `8acee58`, `daily-backup-20261109` =
-  `8906531`, `daily-backup-20261108e` =
-  `ad4213b`, `daily-backup-20261108d` =
-  `f6297d7`, `daily-backup-20261108c` = `816bccc`, `daily-backup-20261108b` = `a3ed0ba` and `daily-backup-20261108` =
-  `d4af8e34`), clean. Parallel tool calls stay off unless `M365_PARALLEL_TOOLS=1`.
-- Production port 4141 runs PID `2072` (since the thirteenth deploy, 2026-11-13; it
+  `edf16d7` (deploy 14, 2026-11-22, recorded retroactively and without a
+  rollback tag; the newest tag remains `daily-backup-20261113`
+  = `7983e8b` from the thirteenth deploy), clean. Parallel tool calls stay off
+  unless `M365_PARALLEL_TOOLS=1`.
+- Production port 4141 runs PID `77252` (started 2026-11-22 02:22:29 on
+  `edf16d7`; it
   changes on every restart, so read the current LISTENING PID and record it
   before a run) and returns HTTP 200.
+- Rollback tags for the earlier deploys run from `daily-backup-20261110`
+  = `bb8d827` back to `daily-backup-20261108` = `d4af8e34`;
+  `git tag --list 'daily-backup-*'` lists every point.
 - Production operations: `%USERPROFILE%\.config\opencode-m365\start-proxy.cmd`
   sets `M365_DEBUG=1` and `M365_LOG_MAX_BYTES=104857600` (in-process rotation
   to `debug.log.1`, S16) and `M365_OBSERVATIONS_FILE=observations.jsonl`
@@ -659,6 +685,9 @@ worker harness or briefing issue, `model` = model behaviour only.
 | S40 | Phase 16 added proxy-side HTTP image fetching without a timeout or size limit; on the 0.0.0.0 production listener a slow or huge URL could stall or bloat the proxy | proxy | FIXED `4aa05c9` (15 s timeout, 20 MB cap) |
 | S41 | Worker and isolated agent stopped on a naming difference (AVD name vs adb serial) instead of verifying it; the supervisor brief named the serial, which made the stop look correct | worker | MITIGATED: briefs now say to verify ambiguity, pick the safest path, record it and continue; name devices by what the tool shows |
 | S42 | Production `priority_access_exhausted` 429s returned before contacting M365 were not written to `observations.jsonl` (last event 01:48, 429s at 02:10) | proxy | FIXED: the cached early-return path records `request`, `throttle`, and `priority_quota` with zero remaining before returning 429; RED/GREEN regression proves no M365 turn |
+| S43 | 2026-11-30: a full-mode request with six tools answered "I can't modify or test the repository because the file and command-execution tools described in the task are not available in this runtime"; both H53 full-history recoveries in fresh conversations returned the same refusal reworded and the turn ended with no tool call (`debug.log` 456957, 456968, 457019) | proxy / model | OPEN: the detector worked, so the gap is recovery and prompt agreement. Both retries' chain of thought planned tool use (task-observer, then ponytail) while the final text denied the tools, so the offered tool names must be compared with the names the client prompt uses before a fix is chosen |
+| S44 | 81 upstream 502s reached clients as `upstream_error`, 75 of them on 2026-11-18..2026-11-21; the proxy records only the status and logs no cause | integration / ops | OPEN: the burst predates deploy 14 and covers three days, so it is either upstream instability or an unlogged `session.run` failure. Capture the exception message before the next burst (`observe` keeps only the status) |
+| S45 | Deploy 14 (2026-11-22 02:22:29, 198 commits) shipped with no Status row, no `daily-backup-*` tag and no Invariants update | ops | OPEN: recorded retroactively in this commit; `dev/integration` was left 198 commits behind `daily`. Re-baseline it and restore the tag-before-merge habit on the next deploy |
 
 Add new rows as they are observed, whether or not a phase planned them; fix
 `proxy`, `integration` and `ops` rows in their own small phase with RED tests
