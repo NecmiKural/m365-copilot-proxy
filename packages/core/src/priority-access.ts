@@ -28,6 +28,9 @@ export type PriorityAccessWindow = "day" | "week";
 
 export interface PriorityAccessExhaustion {
   window: PriorityAccessWindow;
+  /** "account": the account's daily turn limit (`TotalTurnDailyQuotaExhausted`),
+   *  which refuses every chat model alike; absent: one model's budget. */
+  scope?: "account";
   /** Model named in the refusal, when M365 names one (e.g. "Opus"). */
   model?: string;
   /** When the budget refills (midnight UTC / Monday midnight UTC). */
@@ -83,6 +86,8 @@ export function parsePriorityAccessExhaustion(
 // the refusal text reaches the client before the 429 does — the exact confusion
 // the 429 exists to prevent, delivered anyway.
 const GATE_PHRASES = [
+  "you've used your daily chat limit",
+  "you have used your daily chat limit",
   "you've used your available priority access",
   "you've used up all of your priority access",
   "you have used your available priority access",
@@ -122,10 +127,11 @@ export function secondsUntilReset(
 // and every turn on the paid scenario carries `throttling.metering`, a map of
 // `{<budget>: {remainingAllowance: n}}`. Each turn of a metered model takes one
 // from its daily and its weekly allowance, whatever its size. Included-scenario
-// turns carry no `metering` (Opus 4.8 and Sonnet 4.6 aren't metered).
+// turns carried no `metering` in October (Opus 4.8 and Sonnet 4.6 aren't
+// metered); in November a premium account's carry GPT-6.2 Sol's keys (below).
 
 /** A separately metered model's priority-access budget. */
-export type MeteredBudget = "opus" | "sonnet-5.5";
+export type MeteredBudget = "opus" | "sonnet-5.5" | "gpt-6.1-sol" | "gpt-6.2-sol";
 
 /**
  * Where each budget sits in `throttling.metering`, and what to call it.
@@ -133,10 +139,24 @@ export type MeteredBudget = "opus" | "sonnet-5.5";
  *   reset) and `ClaudeOpusQueryDaily` the daily one (40) (§24 F55).
  * - Sonnet 5.5: `ClaudeSonnet55QueryDaily` (80) and `ClaudeSonnet55QueryWeekly`
  *   (150), read 79/149 after the first turn (§26). Sonnet 5 lowers neither.
+ * - GPT-6.1 Sol: `GPT61SolQueryDaily` (40) and `GPT61SolQueryWeekly` (75). On
+ *   a premium account paid-scenario turns lowered them and included-scenario
+ *   turns didn't (§27 F67, Oct 6); on 2026-11-28 a StreamHub `officeweb` turn
+ *   lowered both by 1 too, and an included-scenario turn still didn't (§66 F188).
+ * - GPT-6.2 Sol: `GPT62SolQueryDaily` (40) and `GPT62SolQueryWeekly` (75), in
+ *   the paid scenario's map since at least Nov 18 (§45 F121), and in a premium account's
+ *   included-scenario maps too (§61 F167). On a premium account on 2026-11-28 a
+ *   `Gpt_62_Sol_Reasoning` turn lowered both by 1 on each route tried, the
+ *   included scenario's too (§66 F186).
+ * Other accounts haven't been read (H66a), so `meteredBudgetOf` maps no model
+ * to the two GPT-6.x Sol budgets: they are here for `usage` and
+ * `scripts/metering.mjs`.
  */
 export const METERED_BUDGETS: Readonly<Record<MeteredBudget, { label: string; usageKey: string; daily: string; weekly: string }>> = {
   opus: { label: "Opus", usageKey: "opus", daily: "ClaudeOpusQueryDaily", weekly: "ClaudeOpusQuery75" },
   "sonnet-5.5": { label: "Sonnet 5.5", usageKey: "sonnet55", daily: "ClaudeSonnet55QueryDaily", weekly: "ClaudeSonnet55QueryWeekly" },
+  "gpt-6.1-sol": { label: "GPT-6.1 Sol", usageKey: "gpt61sol", daily: "GPT61SolQueryDaily", weekly: "GPT61SolQueryWeekly" },
+  "gpt-6.2-sol":{ label: "GPT-6.2 Sol", usageKey: "gpt62sol", daily: "GPT62SolQueryDaily", weekly: "GPT62SolQueryWeekly" },
 };
 
 /** `throttling.metering` as `{budget: remainingAllowance}`; null when absent or empty. */
@@ -169,16 +189,53 @@ export function meteredAllowance(
  * paths). Null for an ordinary turn.
  */
 export function priorityAccessExhaustionOf(
-  result: { value: string; message?: string } | null | undefined,
+  result: { value: string; message?: string; errorCode?: string; creditScenario?: string } | null | undefined,
   text: string | null | undefined,
   now: Date = new Date(),
 ): PriorityAccessExhaustion | null {
+  const daily = dailyTurnLimitOf(result, text, now);
+  if (daily) return daily;
   const fromText = parsePriorityAccessExhaustion(result?.message, now) ?? parsePriorityAccessExhaustion(text, now);
   if (fromText) return fromText;
   if (result?.value !== "OutOfCredits") return null;
   const message = (result.message ?? text ?? "").trim() || "OutOfCredits";
   const window: PriorityAccessWindow = /\bweek|monday/i.test(message) ? "week" : "day";
   return { window, resetsAt: window === "week" ? nextUtcMonday(now) : nextUtcMidnight(now), message };
+}
+
+// --- The account's daily turn limit (docs/m365-copilot-api.md §7) ----------
+//
+// A non-premium account has a daily turn allowance across every model
+// (`TotalTurnUsageDaily` in `throttling.metering`), reset at 00:00 UTC. Its size
+// differs between accounts: 50 on the Basic account the usage-limit study ran
+// on, 999 on a non-premium account in another tenant (docs/hypotheses.md §61
+// F167). A premium account reports none. Past it M365 refuses each turn from
+// `BotConnection` with `result: {value: "OutOfCredits", errorCode:
+// "TotalTurnDailyQuotaExhausted", creditScenario: "TotalTurn"}` and the text
+// "You've used your daily chat limit. Please try again tomorrow." On the
+// study's account it refused every chat model alike, so it is remembered for
+// the whole account, and no fallback model helps. Image generation still
+// worked past it.
+
+/** Key the account-wide daily turn limit is remembered under. */
+export const DAILY_TURN_LIMIT_KEY = "account:total-turn-daily";
+
+const DAILY_LIMIT_RE = /(?:you.?ve|you have)\s+used\s+your\s+daily\s+chat\s+limit/i;
+
+function dailyTurnLimitOf(
+  result: { value: string; message?: string; errorCode?: string } | null | undefined,
+  text: string | null | undefined,
+  now: Date,
+): PriorityAccessExhaustion | null {
+  const byCode = result?.value === "OutOfCredits" && result.errorCode === "TotalTurnDailyQuotaExhausted";
+  // The refusal has always come with its errorCode, on Chathub and StreamHub. The
+  // text alone counts only when the turn didn't succeed: an answer that quotes the
+  // refusal (a tool call that edits this file, say) would otherwise 429 every
+  // chat model until 00:00 UTC, which is most of a day on a 999-turn account.
+  const byText = result?.value !== "Success" && !result?.errorCode && DAILY_LIMIT_RE.test(result?.message ?? text ?? "");
+  if (!byCode && !byText) return null;
+  const message = (result?.message ?? text ?? "").trim() || "TotalTurnDailyQuotaExhausted";
+  return { window: "day", scope: "account", resetsAt: nextUtcMidnight(now), message };
 }
 
 // --- Remembering it ----------------------------------------------------------
