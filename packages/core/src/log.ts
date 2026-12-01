@@ -171,6 +171,8 @@ export interface Observation {
   stream?: boolean;
   mode?: string;
   tools?: number;
+  /** Wire size of the request's tool array in characters: schema cost, not content. */
+  tools_chars?: number;
   rule?: string;
   attempt?: number;
   hasToolCalls?: boolean;
@@ -180,7 +182,7 @@ export interface Observation {
 }
 
 const observationFields: Record<ObservationKind, ReadonlyArray<keyof Observation>> = {
-  request: [],
+  request: ["tools_chars"],
   recovery: ["rule", "attempt"],
   recovery_result: ["hasToolCalls"],
   final_without_tool_after_recovery: [],

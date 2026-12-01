@@ -742,6 +742,7 @@ export async function handleChatCompletion(
       stream: !!body.stream,
       mode: isFirstTurn || conv.sentMessageCount === 0 ? "full" : "delta",
       tools: body.tools?.length ?? 0,
+      tools_chars: body.tools ? JSON.stringify(body.tools).length : 0,
     };
     recordObservation({ kind: "request", ...observation });
     recordObservation({ kind: "throttle", ...observation });
@@ -845,6 +846,7 @@ export async function handleChatCompletion(
     stream: !!body.stream,
     mode: observationMode,
     tools: body.tools?.length ?? 0,
+    tools_chars: body.tools ? JSON.stringify(body.tools).length : 0,
     ...fields,
   });
   observe("request");
