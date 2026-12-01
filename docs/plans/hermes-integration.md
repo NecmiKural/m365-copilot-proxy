@@ -69,8 +69,9 @@ never recorded (S45). Everything needed to continue is in this file and the
 external `runtime/` folder.
 
 **State at this handoff**
-- Production: `m365-proxy-daily`, branch `daily`, `4aa7686` (deploy 15,
-  2026-12-01), PID `64856` started from that commit, `/health` 200.
+- Production: `m365-proxy-daily`, branch `daily`, deploy 15 `4aa7686`
+  (2026-12-01; `883e1e5` adds only this documentation), PID `64856` started
+  from `4aa7686`, `/health` 200.
 - Deploy 15 merged upstream `fb80ac5` (144 commits) into `dev/integration` and
   then into `daily`; the earlier drift is closed. Deploy 14 (2026-11-22) stays
   recorded retroactively and has no rollback tag (S45).
@@ -212,8 +213,9 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 ## Invariants
 
 - Production checkout: `m365-proxy-daily`, branch `daily`, commit
-  `4aa7686` (deploy 15, 2026-12-01; rollback tags `daily-backup-20261201`
-  = `5d10cfd` and `daily-backup-20261113` = `7983e8b`), clean. Parallel tool
+  `883e1e5` — deploy 15 was `4aa7686` and only plan documentation follows it
+  (rollback tags `daily-backup-20261201` = `5d10cfd` and
+  `daily-backup-20261113` = `7983e8b`), clean. Parallel tool
   calls stay off unless `M365_PARALLEL_TOOLS=1`.
 - Production port 4141 runs PID `64856` (started 2026-12-01 on
   `4aa7686`; it
