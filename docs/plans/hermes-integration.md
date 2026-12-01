@@ -93,8 +93,12 @@ external `runtime/` folder.
    (`runtime/reports/retry-storm-measurement.txt`): it found no retry storm, so
    the agent-client stream error mode stays deferred. The open decision is
    candidate 3 (lean tool descriptions) versus candidate 4 (a soft tool-count
-   ceiling), and it waits for the `tools_chars` distribution deploy 18 now
-   records.
+   ceiling), and it waits for the `tools_chars` distribution deploy 18 records.
+   That reading is automatic: the `tools-chars-watch` cron job (job
+   `90268adc443e`, `no_agent`, daily 09:00 local) runs
+   `~/.hermes/scripts/tools-chars-report.py`, which stays silent when nothing new
+   arrived, otherwise posts the per-count distribution, the above-ceiling median
+   and a verdict, and always writes `runtime/reports/tools-chars-<date>.txt`.
 2. Production trend after deploy 16: `H53-missing` should appear in
    `observations.jsonl` the first time a truthful refusal is answered once;
    check the next window for its rate and for dropped recovery counts.
