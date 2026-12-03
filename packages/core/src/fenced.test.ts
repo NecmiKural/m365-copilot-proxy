@@ -1656,3 +1656,49 @@ describe("the Windows PowerShell host note", () => {
     expect(note).toContain("[System.Text.RegularExpressions.Regex]::Replace(...)");
   });
 });
+
+describe("a body parameter echoed as a header", () => {
+  const browserExec = {
+    type: "function",
+    function: {
+      name: "browser_exec",
+      description: "Drive a browser",
+      parameters: {
+        type: "object",
+        properties: { code: { type: "string", description: "Python against the page" } },
+        required: ["code"],
+      },
+    },
+  } as any;
+  const shellTool = {
+    type: "function",
+    function: {
+      name: "bash",
+      description: "Run a shell command",
+      parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
+    },
+  } as any;
+  const specsFor = (tool: any) => buildSpecMap([tool]);
+
+  it("drops the code: line the model copied into a browser_exec body", () => {
+    const reply = '```browser_exec\ncode: js("document.getElementById(\'go\').click()"); page_info()\n```';
+    const [parsed] = parseFencedToolCalls(reply, specsFor(browserExec)).calls;
+    expect(JSON.parse(parsed.function.arguments)).toEqual({
+      code: 'js("document.getElementById(\'go\').click()"); page_info()',
+    });
+  });
+
+  it("drops a command: echo on a shell body too", () => {
+    const [parsed] = parseFencedToolCalls("```bash\ncommand: ls -la\n```", specsFor(shellTool)).calls;
+    expect(JSON.parse(parsed.function.arguments)).toEqual({ command: "ls -la" });
+  });
+
+  it("leaves a body that only starts with the word, or is empty after it, alone", () => {
+    const [plain] = parseFencedToolCalls("```bash\nls -la\n```", specsFor(shellTool)).calls;
+    expect(JSON.parse(plain.function.arguments)).toEqual({ command: "ls -la" });
+    const [echoOnly] = parseFencedToolCalls("```bash\ncommand: \n```", specsFor(shellTool)).calls;
+    expect(JSON.parse(echoOnly.function.arguments)).toEqual({ command: "command: " });
+    const [prose] = parseFencedToolCalls("```bash\necho code: done\n```", specsFor(shellTool)).calls;
+    expect(JSON.parse(prose.function.arguments)).toEqual({ command: "echo code: done" });
+  });
+});

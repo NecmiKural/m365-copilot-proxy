@@ -1874,10 +1874,18 @@ function parseFencedInner(spec: FencedToolSpec, inner: string): Record<string, u
     args[spec.editPair.search] = sr[1];
     args[spec.editPair.replace] = sr[2];
   } else if (spec.bodyParam !== undefined) {
+    // The template prints the body param as a header on a tool with no other
+    // headers, and the model sometimes copies that line into the body too:
+    // ```browser_exec / code: js(...) reached the tool as the code
+    // "code: js(...)" and the snippet then failed to run (observed live,
+    // 2026-12-03). Drop the echo when it is the body parameter's own name and
+    // something follows it; a body that merely starts with that word stays.
+    const echo = new RegExp(`^${escapeRegExp(spec.bodyParam)}:[ \\t]?(?=\\S)`);
+    const body = rest.replace(echo, "");
     const unwrappedCommand =
       spec.bodyParam === "command"
-        ? (rest.match(/^<command>\n?((?:(?!<\/command>)[\s\S])*?)(?:\n)?<\/command>$/)?.[1] ?? rest)
-        : rest;
+        ? (body.match(/^<command>\n?((?:(?!<\/command>)[\s\S])*?)(?:\n)?<\/command>$/)?.[1] ?? body)
+        : body;
     args[spec.bodyParam] = spec.codeModeShell ? toCodeModeInput(unwrappedCommand, spec.codeModeShell) : unwrappedCommand;
   }
 
