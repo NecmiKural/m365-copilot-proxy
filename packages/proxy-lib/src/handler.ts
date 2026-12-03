@@ -279,6 +279,20 @@ function replyKey(m: ParsedMessage | undefined): string | null {
  * 0 of 70 with it; #31).
  */
 const TRAILING_NOTE_CHARS = 120;
+/** A coarse, content-free class for an upstream failure that reached the client
+ *  as a 502, so a burst can be recognised without storing the message itself
+ *  (S44 logged only the status and could not be classified afterwards). */
+export function upstreamFailureReason(err: unknown): string {
+  const message = String((err as { message?: unknown } | null)?.message ?? err ?? "").toLowerCase();
+  if (!message) return "other";
+  if (/timeout|timed out|etimedout|aborted/.test(message)) return "timeout";
+  if (/\b401\b|\b403\b|unauthor|forbidden|token|auth|login|credential|msal/.test(message)) return "auth";
+  if (/econnreset|econnrefused|socket|hang up|network|enotfound|eai_again|epipe/.test(message)) return "network";
+  if (/\b429\b|throttl/.test(message)) return "throttle";
+  if (/\b5\d\d\b|bad gateway|gateway|upstream/.test(message)) return "upstream";
+  return "other";
+}
+
 export function executedOnlyFirstNote(fabricated: boolean, droppedCalls: number, trailingChars = 0): string | null {
   if (fabricated) {
     return "(Note: only the first tool call in your previous reply was actually run. Everything you wrote after it, including the <tool_response> you wrote yourself, did not happen. Here is the real output of that first call:)";
@@ -1122,7 +1136,9 @@ export async function handleChatCompletion(
           copilotStream = await session.run(text, model, signal, useToolAgent, inputAttachments, waitForBudget, { ...turnOptions, onReasoning: reasoningSink() });
         } catch (err: any) {
           if (err instanceof TurnBudgetHold) return { error: turnBudgetHoldResponse(err) };
-          observe("upstream_http_error", { status: 502 });
+          const reason = upstreamFailureReason(err);
+          log.error(`Upstream turn failed (${reason}): ${trunc(err?.message ?? String(err), 200)}`);
+          observe("upstream_http_error", { status: 502, reason });
           return { error: jsonResponse(502, { error: { message: err.message, type: "upstream_error" } }) };
         }
       }
@@ -1162,7 +1178,9 @@ export async function handleChatCompletion(
           fullText = copilotStream.fullText;
         }
       } catch (err: any) {
-        observe("upstream_http_error", { status: 502 });
+        const reason = upstreamFailureReason(err);
+        log.error(`Upstream stream failed (${reason}) after ${fullText.length} chars: ${trunc(err?.message ?? String(err), 200)}`);
+        observe("upstream_http_error", { status: 502, reason });
         return { error: jsonResponse(502, { error: { message: err.message, type: "upstream_error" } }) };
       }
 

@@ -300,6 +300,7 @@ describe("reliability observations (M365_OBSERVATIONS_FILE)", () => {
       mode: "full",
       tools: 0,
       status: 503,
+      reason: "network",
       remaining: 99,
       hasToolCalls: true,
       response: sentinel,
@@ -307,6 +308,7 @@ describe("reliability observations (M365_OBSERVATIONS_FILE)", () => {
 
     const event = JSON.parse(readFileSync(observations, "utf8").trim());
     expect(event.status).toBe(503);
+    expect(event.reason).toBe("network");
     expect(event.remaining).toBeUndefined();
     expect(event.hasToolCalls).toBeUndefined();
     expect(JSON.stringify(event)).not.toContain(sentinel);

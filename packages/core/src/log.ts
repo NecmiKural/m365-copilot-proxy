@@ -178,6 +178,8 @@ export interface Observation {
   hasToolCalls?: boolean;
   result?: string;
   status?: number;
+  /** Coarse, content-free class of an upstream failure (see handler). */
+  reason?: string;
   remaining?: number;
 }
 
@@ -187,7 +189,7 @@ const observationFields: Record<ObservationKind, ReadonlyArray<keyof Observation
   recovery_result: ["hasToolCalls"],
   final_without_tool_after_recovery: [],
   arg_validation: ["result"],
-  upstream_http_error: ["status"],
+  upstream_http_error: ["status", "reason"],
   throttle: [],
   fallback_model: [],
   priority_quota: ["remaining"],
