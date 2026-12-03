@@ -69,10 +69,11 @@ never recorded (S45). Everything needed to continue is in this file and the
 external `runtime/` folder.
 
 **State at this handoff**
-- Production: `m365-proxy-daily`, branch `daily`, deploy 18 `9ce3a0f`
-  (2026-12-01; later commits are plan documentation only), PID `67648` started
-  from that build, `/health` 200, `/v1/quota` serving observed counters and the
-  `request` observation carrying `tools_chars`.
+- Production: `m365-proxy-daily`, branch `daily`, deploy 19 `5dd57c7`
+  (2026-12-03; later commits are plan documentation only), PID `28636` started
+  from that build, `/health` 200, `/v1/quota` serving observed counters, and the
+  observations carrying `tools_chars` on requests and a `reason` class on
+  upstream failures.
 - Deploy 15 merged upstream `fb80ac5` (144 commits) into `dev/integration` and
   then into `daily`; the earlier drift is closed. Deploy 14 (2026-11-22) stays
   recorded retroactively and has no rollback tag (S45).
@@ -104,7 +105,9 @@ external `runtime/` folder.
    check the next window for its rate and for dropped recovery counts.
 3. Open integration rows no phase covers yet: S7 (success sentinel without the
    requested calls), S8/S24 (parallel one-call claim), S38 (a continuation turn
-   that drops `browser_exec`).
+   that drops `browser_exec`). S44 is closed for diagnosis: the next 502 burst
+   now carries its class in `observations.jsonl` and its message in `debug.log`,
+   so re-open it only with that evidence in hand.
 
 **How the work is run**
 - Roles: a supervisor plans, writes self-contained briefs, verifies evidence
@@ -184,6 +187,7 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 | S42, cached priority-access observation gap | COMPLETE, deployed (thirteenth deploy) | Early `priority_access_exhausted` 429s now record content-free `request`, `throttle`, and zero-remaining `priority_quota` observations without contacting M365. RED/GREEN regression, build, full Vitest, and core/proxy-lib TypeScript checks pass. External evidence: `runtime/reports/s42-red-test.txt`, `runtime/reports/s42-green-test.txt`, and `runtime/reports/s42-validation.txt`. |
 | Thirteenth production deploy (S42) | COMPLETE | 2026-11-13: tag `daily-backup-20261113` = `7983e8b`; upstream `main` unchanged; `dev/integration` merged `--no-ff` as `6c114d0`; install, build, full Vitest (521 passed, 6 skipped) and core/proxy-lib tsc pass; change present in `packages/proxy/.output`; 4141 restarted via scheduled task, PID 29996 -> 2072, `/health` 200, live chat OK. |
 | Deploy 14 (2026-11-22, recorded retroactively) | COMPLETE, undocumented at the time | `daily` reached `edf16d7` through PRs #70, #114, #115, #116 (ours), #141 (upstream log rotation) and #142-#144 plus their upstream wave (#134, #105, the rolling debug-log window), 198 commits beyond the thirteenth deploy. Production restarted at 2026-11-22 02:22:29 on that commit (PID 77252, `/health` 200). No Status row, no `daily-backup-20261122` tag and no Invariants update were made then (S45); the tag is deliberately not created retroactively, because it would misstate the rollback point, so `daily-backup-20261113` stays the newest. |
+| Deploy 19 (2026-12-03, S44 upstream failure logging) | COMPLETE | `5dd57c7` logs why an upstream turn failed at both catch sites (`trunc(message, 200)`) and records a coarse class on the `upstream_http_error` observation: `timeout`, `auth`, `network`, `throttle`, `upstream` or `other`, derived locally so the message itself still never enters the observations file. Two tests: the classifier's six classes plus its fixed vocabulary, and the observation allowlist accepting `reason` while dropping everything else. Full Vitest 1285 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass, bundle carries the new line. The November burst's own cause stays unknown — it predates this and its messages were never kept. Tag `daily-backup-20261203` = `5dd57c7`; 4141 PID 67648 -> 28636, `/health` 200, `/v1/quota` 200, live chat `DEPLOY19_OK`. |
 | Deploy 18 (2026-12-01, tool-size telemetry) | COMPLETE | `9ce3a0f` records `tools_chars` (the request's tool array as JSON, a schema-cost number, never content) on the `request` observation, including the cached-429 path. Preceded by the Phase 15 retry-storm measurement: of 81 upstream 502s none was followed by another request in the same conversation within 60 s (2 of 81 across any conversation, against a 45% baseline), so the agent-client stream error mode has no measured basis and stays UA-gated; the 157 cached 429s already answer with `Retry-After`, `priority_access_exhausted` and the reset instant for free. One new observation test; full Vitest 1283 passed / 10 skipped / 0 failed and core+proxy-lib tsc pass. Tag `daily-backup-20261201d` = `9ce3a0f`; 4141 PID 22220 -> 67648, `/health` 200, live chat `DEPLOY18_OK`, and a two-tool request logged `tools: 2, tools_chars: 334`. External report: `runtime/reports/retry-storm-measurement.txt`. |
 | Deploy 17 (2026-12-01, GET /v1/quota) | COMPLETE | `bb90574` records every `throttling.metering` block the session parses (`noteMeteredAllowances`) and exposes `GET /v1/quota`: the last map verbatim, one daily/weekly reading per metered budget with `observed_at`, and every priority-access wall in force with `resets_at`. Nothing is estimated: an unobserved budget is absent, an omitted side is `null`, and before the first metered turn the document is empty rather than zero (Decision 2, Phase 3). README documents the endpoint. Four RED/GREEN tests (`quota.test.ts`) plus a route test; full Vitest 1282 passed / 10 skipped / 0 failed and core+proxy-lib tsc pass. Live on 4142: empty before a turn, then Opus 40/75, Sonnet 5.5 80/150, GPT-6.1 and GPT-6.2 Sol 40/75 with a 48-key metering map after one `gpt-5.5-think-deeper` turn (two `claude-*` attempts returned an empty upstream response and spent nothing). Tag `daily-backup-20261201c` = `fb82a70`; 4141 PID 15548 -> 22220, `/health` 200, `/v1/quota` live, live chat `DEPLOY17_OK`. |
 | Deploy 16 (2026-12-01, S43 capability gate) | COMPLETE | `e599763` reads the capability a first-person refusal names and checks it against the request's tools; a shell also covers file reading and writing, so the Phase 11 T3 reply keeps its full recovery. When the named capability is really absent, the handler answers once with a prompt that names the offered tools, records rule `H53-missing`, and stops; `M365_NO_CAPABILITY_GATE=1` restores the old path. Three RED tests became GREEN (accurate refusal = 1 re-ask, the same refusal with a shell = the existing 2, missing file writing named on its own); full Vitest 1275 passed / 10 skipped / 0 failed and core+proxy-lib tsc pass. Live on isolated 127.0.0.1:4142 with the exact six-tool pi shape, the model called `ls` on turn 0 both times, so the refusal itself did not reproduce and the gate has unit coverage only. Tag `daily-backup-20261201b` = `85d53d1`; 4141 PID 64856 -> 15548, `/health` 200, live chat `DEPLOY16_OK`. |
@@ -212,12 +216,13 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 ## Invariants
 
 - Production checkout: `m365-proxy-daily`, branch `daily`, clean; the running
-  bundle was built at deploy 18 (`9ce3a0f`) and every commit after it touches
-  only this plan. Rollback tags: `daily-backup-20261201d` = `9ce3a0f`,
+  bundle was built at deploy 19 (`5dd57c7`) and every commit after it touches
+  only this plan. Rollback tags: `daily-backup-20261203` = `5dd57c7`,
+  `daily-backup-20261201d` = `9ce3a0f`,
   `daily-backup-20261201c` = `fb82a70`, `daily-backup-20261201b` = `85d53d1`,
   `daily-backup-20261201` = `5d10cfd` and `daily-backup-20261113` = `7983e8b`. Parallel tool
   calls stay off unless `M365_PARALLEL_TOOLS=1`.
-- Production port 4141 runs PID `67648` (deploy 18, started 2026-12-01; it
+- Production port 4141 runs PID `28636` (deploy 19, started 2026-12-03; it
   changes on every restart, so read the current LISTENING PID and record it
   before a run) and returns HTTP 200.
 - Rollback tags for the earlier deploys run from `daily-backup-20261110`
@@ -680,7 +685,7 @@ worker harness or briefing issue, `model` = model behaviour only.
 | S41 | Worker and isolated agent stopped on a naming difference (AVD name vs adb serial) instead of verifying it; the supervisor brief named the serial, which made the stop look correct | worker | MITIGATED: briefs now say to verify ambiguity, pick the safest path, record it and continue; name devices by what the tool shows |
 | S42 | Production `priority_access_exhausted` 429s returned before contacting M365 were not written to `observations.jsonl` (last event 01:48, 429s at 02:10) | proxy | FIXED: the cached early-return path records `request`, `throttle`, and `priority_quota` with zero remaining before returning 429; RED/GREEN regression proves no M365 turn |
 | S43 | 2026-11-30: a full-mode request with six tools answered "I can't modify or test the repository because the file and command-execution tools described in the task are not available in this runtime"; both H53 full-history recoveries returned the same refusal reworded and the turn ended with no tool call (`debug.log` 456957, 456968, 457019) | proxy | FIXED 2026-12-01 (`e599763`, deploy 16). The refusal was accurate: onerig's pi lane offers read/grep/find/ls/edit/write and no shell (captured in `onerig` `crates/onerig-core/tests/fixtures/pi/task.jsonl`), so two blind re-asks could only spend turns. `missingCapabilities()` now names the absent capability and the handler answers once with the offered tools |
-| S44 | 81 upstream 502s reached clients as `upstream_error`, 75 of them on 2026-11-18..2026-11-21; the proxy records only the status and logs no cause | integration / ops | OPEN: the burst predates deploy 14 and covers three days, so it is either upstream instability or an unlogged `session.run` failure. Capture the exception message before the next burst (`observe` keeps only the status) |
+| S44 | 81 upstream 502s reached clients as `upstream_error`, 75 of them on 2026-11-18..2026-11-21; the proxy recorded only the status and logged no cause | integration / ops | FIXED for diagnosis 2026-12-03 (`5dd57c7`, deploy 19): both catch sites log the truncated reason and record a coarse class (`timeout`/`auth`/`network`/`throttle`/`upstream`/`other`) on the observation. The historical burst's cause remains unknown and cannot be recovered |
 | S45 | Deploy 14 (2026-11-22 02:22:29, 198 commits) shipped with no Status row, no `daily-backup-*` tag and no Invariants update | ops | FIXED 2026-12-01: recorded retroactively, `dev/integration` re-baselined, and deploy 15 took `daily-backup-20261201` before the merge |
 | S46 | The upstream #139 rule (a fence glued to the next opener, ``````write_file, is one unreadable call) and our adjacent-fence split (S3/F1: the same shape as two calls) disagreed on the same line; both hunks merged cleanly in text and the merged suite failed on `fenced.test.ts` | proxy | FIXED `53f583e`: the split now runs only when the open block and the glued opener both name a shell tool, so terminal calls keep the S3/F1 fix and a write or edit is asked about again instead of being guessed |
 | S47 | Two new upstream tests are POSIX-only on Windows: `client-cert.test.ts` compared `/certs/...` literals against `C:\certs\...`, and `chathub-tones.test.mjs` never loaded because Vite handed its `#!` line to V8 (`SyntaxError: Invalid or unexpected token`) | proxy | FIXED `a30ef8b`: the cert tests compare `resolve()` of the same path and a `pre`-transform plugin in the `unit` project strips a leading shebang (11 tests now run) |
