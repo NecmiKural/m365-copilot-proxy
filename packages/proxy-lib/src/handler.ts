@@ -1672,6 +1672,9 @@ export async function handleChatCompletion(
     // re-ask, while strippedTypeMember still guards any PowerShell call it
     // returns. Off with M365_NO_FENCE_RETRY=1.
     const unreadable = parsed.hasToolCalls || process.env.M365_NO_FENCE_RETRY ? null : unreadableToolCall(fullText, body.tools);
+    // Whether the re-ask's answer carried no call: the client then doesn't get it
+    // (#172), but the give-up checks below still have to read it, or a refusal
+    // spoken there never reaches H53.
     if (unreadable) {
       log.info(`A \`\`\`${unreadable.name} call couldn't be read (${unreadable.reason}) — asking for it again`);
       text = unreadableCallPrompt(unreadable);
@@ -1699,6 +1702,9 @@ export async function handleChatCompletion(
         // the client gets the first reply and neither of them, as it would have
         // without the re-ask (§68 F190).
         cutFabricated = firstCut;
+        // `judged` is only what the give-up checks read, never what goes out: the
+        // answer's text, while the first reply stays the one the client gets.
+        judged = reread.judged;
         log.info("The answer to the re-ask has no call — passing on the first reply");
       }
     }

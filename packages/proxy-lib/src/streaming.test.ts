@@ -370,11 +370,13 @@ describe("a tool call the proxy can't read", () => {
   });
 
   it("doesn't force an ordinary answer after asking again", async () => {
-    // A valid prose answer remains final; only a capability denial enters the
-    // existing give-up recovery path after the syntax re-ask.
+    // #172 narrowed what the client gets from the re-ask: an answer without a call
+    // is not passed on, the client gets the first reply. What this holds is that an
+    // ordinary prose answer still doesn't buy a forced retry — only a refusal does
+    // (the capability test below), which the give-up checks read from the answer.
     const msg = await ask([UNCLOSED, "The requested analysis is complete.", "```bash\nls\n```"]);
     expect(msg.tool_calls).toBeUndefined();
-    expect(msg.content).toContain("analysis is complete");
+    expect(msg.content).toBe(UNCLOSED);
     expect(scripted.texts).toHaveLength(2);
   });
 
