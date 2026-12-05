@@ -133,6 +133,11 @@ external `runtime/` folder.
   every stall or unplanned bug in the Issue tracker, timeouts on long
   commands, stop only on a real HTTP 429, do not end the turn while steps
   remain, close 4142.
+- Install is `pnpm install` (`packageManager: pnpm@10.32.1`): `npm install` fails
+  on this lockfile with `Cannot read properties of null (reading 'edgesOut')`, and
+  a merge that touches no `package.json` needs none. A root `vitest run` in the
+  dev clone also picks up `.context/hermes-compat/repo` (~250 foreign test files,
+  most failing on `spawn EPERM`); scope it with the package paths instead.
 - Deploy (Decision 7): backup tag `daily-backup-<date>`, merge `upstream/main`
   if it moved, merge `dev/integration` with `--no-ff`, install, build, confirm
   the change is in `packages/proxy/.output`, full Vitest + tsc, push, restart
