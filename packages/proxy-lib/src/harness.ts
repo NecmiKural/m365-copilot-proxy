@@ -9,6 +9,30 @@ export function isAgentHarnessUserAgent(userAgent: string | null | undefined): b
   return !!userAgent && AGENT_HARNESS_USER_AGENT.test(userAgent.trim());
 }
 
+// Who is calling. The observations are content-free, so a request or an upstream
+// failure can only say which client it belonged to as a coarse family taken from
+// the user-agent's first token: the version, the platform and the rest of the
+// header never enter the file. A blank user-agent stays unknown rather than
+// being called "other", and an unrecognised one is "other" rather than itself,
+// so no arbitrary token can be smuggled into the observations.
+const CLIENT_FAMILIES: ReadonlyArray<[RegExp, string]> = [
+  [/^claude-(?:cli|code)$/, "claude-code"],
+  [/^codex[_-]/, "codex"],
+  [/^hermes(?:-agent)?$/, "hermes"],
+  [/^pi$/, "pi"],
+  [/^onerig$/, "onerig"],
+  [/^openclaw$/, "openclaw"],
+  [/^opencode(?:-go)?$/, "opencode"],
+  [/^curl$/, "curl"],
+];
+
+export function clientFamily(userAgent: string | null | undefined): string | undefined {
+  const first = userAgent?.trim().split(/[\s/]/)[0]?.toLowerCase() ?? "";
+  if (!first) return undefined;
+  for (const [pattern, family] of CLIENT_FAMILIES) if (pattern.test(first)) return family;
+  return "other";
+}
+
 /**
  * Whether a failure after a streaming response's HTTP 200 goes out as assistant
  * text instead of an OpenAI-style `error` chunk.

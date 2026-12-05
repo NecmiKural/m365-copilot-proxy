@@ -180,16 +180,18 @@ export interface Observation {
   status?: number;
   /** Coarse, content-free class of an upstream failure (see handler). */
   reason?: string;
+  /** Coarse client family from the user-agent's first token (see harness). */
+  client?: string;
   remaining?: number;
 }
 
 const observationFields: Record<ObservationKind, ReadonlyArray<keyof Observation>> = {
-  request: ["tools_chars"],
+  request: ["tools_chars", "client"],
   recovery: ["rule", "attempt"],
   recovery_result: ["hasToolCalls"],
   final_without_tool_after_recovery: [],
   arg_validation: ["result"],
-  upstream_http_error: ["status", "reason"],
+  upstream_http_error: ["status", "reason", "client"],
   throttle: [],
   fallback_model: [],
   priority_quota: ["remaining"],

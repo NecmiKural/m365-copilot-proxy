@@ -366,4 +366,46 @@ describe("reliability observations (M365_OBSERVATIONS_FILE)", () => {
     expect(typeof withTools.tools_chars).toBe("number");
     expect(without.tools_chars).toBe(0);
   });
+
+  it("records the client's family, and only on the kinds that carry it", async () => {
+    const observations = tempPath("observations-client.ndjson");
+    const raw = "Hermes/0.9.4 (Windows 11; x64)";
+    const m = await load({
+      M365_OBSERVATIONS_FILE: observations,
+      M365_LOG_MAX_BYTES: undefined,
+    });
+
+    m.recordObservation({
+      kind: "request",
+      conversationId: "conv",
+      model: "model",
+      stream: false,
+      mode: "full",
+      tools: 21,
+      client: "hermes",
+      user_agent: raw,
+    } as any);
+    m.recordObservation({
+      kind: "upstream_http_error",
+      conversationId: "conv",
+      model: "model",
+      stream: true,
+      status: 502,
+      reason: "upstream",
+      client: "pi",
+    });
+    m.recordObservation({
+      kind: "throttle",
+      conversationId: "conv",
+      model: "model",
+      stream: true,
+      client: "codex",
+    });
+
+    const [request, failure, throttle] = readFileSync(observations, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(request.client).toBe("hermes");
+    expect(failure.client).toBe("pi");
+    expect(throttle.client).toBeUndefined();
+    expect(JSON.stringify([request, failure, throttle])).not.toContain(raw);
+  });
 });

@@ -73,6 +73,7 @@ import { maxTurnParts, planFullPrompt, planText, turnChunkBytes } from "./replay
 import { estimateTokens, reportsUsage } from "./usage.js";
 import {
   cleanHarnessMessages,
+  clientFamily,
   harnessPromptMode,
   leanHarnessTools,
   millisecondArgsFixed,
@@ -705,6 +706,7 @@ export async function handleChatCompletion(
   // Codex's identity lines and reminders read as injections (M365_HARNESS_PROMPT,
   // see harness.ts).
   const promptMode = harnessPromptMode(opts.userAgent);
+  const client = clientFamily(opts.userAgent);
   const tipless = stripGatewayToolTipsFromMessages(request.messages);
   const body: ChatBody = {
     ...request,
@@ -757,6 +759,7 @@ export async function handleChatCompletion(
       mode: isFirstTurn || conv.sentMessageCount === 0 ? "full" : "delta",
       tools: body.tools?.length ?? 0,
       tools_chars: body.tools ? JSON.stringify(body.tools).length : 0,
+      client,
     };
     recordObservation({ kind: "request", ...observation });
     recordObservation({ kind: "throttle", ...observation });
@@ -861,6 +864,7 @@ export async function handleChatCompletion(
     mode: observationMode,
     tools: body.tools?.length ?? 0,
     tools_chars: body.tools ? JSON.stringify(body.tools).length : 0,
+    client,
     ...fields,
   });
   observe("request");

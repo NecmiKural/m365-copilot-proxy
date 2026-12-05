@@ -6,6 +6,7 @@ import {
   isAgentHarnessUserAgent,
   leanHarnessTools,
   leanToolDescription,
+  clientFamily,
   millisecondArgsFixed,
   streamErrorsAsText,
   streamErrorText,
@@ -24,6 +25,43 @@ const BATCH_TIPS = [
   "- Parallel tool calls are disabled for this request. Batch independent commands in one functions__exec call; keep dependent operations sequential.",
   "const results = await Promise.allSettled([tools.exec_command({cmd: \"git status --short\"})]); for (const result of results) text(JSON.stringify(result.status === \"fulfilled\" ? result.value : {error: String(result.reason)}))",
 ].join("\n");
+
+describe("clientFamily", () => {
+  it("names the client from its user-agent's first token, never the version", () => {
+    const cases: Array<[string, string]> = [
+      ["claude-cli/2.1.286 (external, sdk-cli)", "claude-code"],
+      ["codex_exec/0.157.0-alpha.9 (Windows 10.0.26300; x86_64) WindowsTerminal", "codex"],
+      ["codex_cli_rs/0.160.0 (Mac OS 15.0; arm64)", "codex"],
+      ["codex-tui/0.160.0 (Windows 10.0.26200; x86_64)", "codex"],
+      ["Hermes/0.9.4 (Windows 11; x64)", "hermes"],
+      ["hermes-agent/1.2.0", "hermes"],
+      ["pi/1.0.3", "pi"],
+      ["onerig/0.3.1", "onerig"],
+      ["OpenClaw/2.0.1", "openclaw"],
+      ["opencode-go/1.1.0", "opencode"],
+      ["curl/8.9.1", "curl"],
+    ];
+    for (const [ua, family] of cases) expect(clientFamily(ua), ua).toBe(family);
+  });
+
+  it("calls anything it does not know other, and keeps a missing user-agent missing", () => {
+    for (const ua of [undefined, null, "", "   "]) {
+      expect(clientFamily(ua), String(ua)).toBeUndefined();
+    }
+    for (const ua of ["Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Bun/1.4.3", "my-private-project/0.1"]) {
+      expect(clientFamily(ua), ua).toBe("other");
+    }
+  });
+
+  it("never echoes the rest of the user-agent", () => {
+    const ua = "Hermes/0.9.4 (Windows 11; x64; C:\\Users\\someone\\secret)";
+    const family = clientFamily(ua)!;
+    expect(family).toBe("hermes");
+    expect(ua.toLowerCase().includes(family)).toBe(true);
+    expect(family).not.toContain("0.9.4");
+    expect(family.length).toBeLessThanOrEqual(24);
+  });
+});
 
 describe("isAgentHarnessUserAgent", () => {
   it("recognises Claude Code and Codex as copilot-api forwards them", () => {
