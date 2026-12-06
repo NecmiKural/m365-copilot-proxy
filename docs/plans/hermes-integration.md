@@ -69,8 +69,8 @@ never recorded (S45). Everything needed to continue is in this file and the
 external `runtime/` folder.
 
 **State at this handoff**
-- Production: `m365-proxy-daily`, branch `daily`, deploy 21 `66b4310`
-  (2026-12-05; later commits are plan documentation only), PID `41212` started
+- Production: `m365-proxy-daily`, branch `daily`, deploy 23 `348d316`
+  (2026-12-06; later commits are plan documentation only), PID `70368` started
   from that build, `/health` 200, `/v1/quota` serving observed counters, and the
   observations carrying `tools_chars`, a `client` family on requests and
   upstream failures, and a `reason` class on upstream failures.
@@ -100,12 +100,15 @@ external `runtime/` folder.
    `~/.hermes/scripts/tools-chars-report.py`, which stays silent when nothing new
    arrived, otherwise posts the per-count distribution, the above-ceiling median
    and a verdict, and always writes `runtime/reports/tools-chars-<date>.txt`.
-   The gate is read (2026-12-05) and stays open on one missing number: the
-   14-day window holds 195 requests, 12 of them with 21 tools, and not one of
-   those 12 carries `tools_chars` because all are from 2026-11-30, before deploy
-   18. Candidate 4 is therefore already half-done for free (the `tools` count is
-   on every `request` observation); candidate 3 waits for one tool-heavy request
-   after deploy 18, or for an offline measurement of a Hermes/pi schema (S49).
+   The gate is closed (2026-12-06) without waiting for traffic: measuring the
+   real Hermes 21-tool schema offline gives 41,625 wire characters and a 30,767
+   character `<tools>` block, and leaning removes 11,811 of those (38.4%), so
+   candidate 3 ships behind `M365_LEAN_TOOL_DESCRIPTIONS=1` (deploy 22) and
+   candidate 4 needs no new field (every `request` already records `tools`,
+   `tools_chars` and `client`). The same measurement found S52: the hard cut
+   dropped the sentence that names the shell, which is also what the proxy reads
+   to route a fence. Evidence:
+   `runtime/reports/phase15-candidate3-measurement.txt`.
 2. Production trend after deploy 16: `H53-missing` should appear in
    `observations.jsonl` the first time a truthful refusal is answered once;
    check the next window for its rate and for dropped recovery counts.
@@ -199,6 +202,8 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 | Thirteenth production deploy (S42) | COMPLETE | 2026-11-13: tag `daily-backup-20261113` = `7983e8b`; upstream `main` unchanged; `dev/integration` merged `--no-ff` as `6c114d0`; install, build, full Vitest (521 passed, 6 skipped) and core/proxy-lib tsc pass; change present in `packages/proxy/.output`; 4141 restarted via scheduled task, PID 29996 -> 2072, `/health` 200, live chat OK. |
 | Deploy 14 (2026-11-22, recorded retroactively) | COMPLETE, undocumented at the time | `daily` reached `edf16d7` through PRs #70, #114, #115, #116 (ours), #141 (upstream log rotation) and #142-#144 plus their upstream wave (#134, #105, the rolling debug-log window), 198 commits beyond the thirteenth deploy. Production restarted at 2026-11-22 02:22:29 on that commit (PID 77252, `/health` 200). No Status row, no `daily-backup-20261122` tag and no Invariants update were made then (S45); the tag is deliberately not created retroactively, because it would misstate the rollback point, so `daily-backup-20261113` stays the newest. |
 | Phase 15 round-3 gate, tools-chars report correction (S49) | COMPLETE, decision still open | The report computed its distribution from the requests that carry `tools_chars`, so every request from before deploy 18 disappeared and the verdict claimed "no request above the 12-tool ceiling in this window" while the same window held 12 requests with 21 tools. It now counts every request in the window, shows `measured` per row, keeps the char statistics only where the field exists, and says the size question is open when the above-ceiling requests were never measured. Re-run against the same 14-day window: 195 requests (with `tools_chars`: 50, without: 145), 12 above the ceiling with 0 measured, verdict "size question stays open". Counts cross-checked independently from `observations.jsonl`. The script lives outside the repositories (`~/.hermes/scripts/tools-chars-report.py`), so only this row records it. |
+| Deploy 23 (2026-12-06, S52 negated PowerShell claim) | COMPLETE | `348d316`: `shellDialect` read Hermes's `terminal` description ("runs commands through bash (git-bash / MSYS), NOT PowerShell or cmd.exe") as a PowerShell claim, so the proxy framed a Git Bash shell as PowerShell; a negated mention now reads as evidence for the other dialect when the description names one. Two RED tests then GREEN (Hermes's verbatim description reads `posix`, a real PowerShell tool still reads `powershell`, ruling PowerShell out without naming another shell proves nothing); full Vitest 1306 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass. Live on isolated 127.0.0.1:4142 with `M365_LEAN_TOOL_DESCRIPTIONS=1` and the real 21-tool schema, the same request that answered `Get-ChildItem -Force` under the old cut answered ```bash with `pwd && printf ... && ls -la` and logged `tools_chars: 28246` against 41,625 raw. Tag `daily-backup-20261206b` = `938a3d0`; 4141 PID 34484 -> 70368, `/health` 200, live chat `DEPLOY23_OK`; 4142 closed. |
+| Deploy 22 (2026-12-06, Phase 15 candidate 3 + upstream 4aa827a) | COMPLETE | `938a3d0`: `M365_LEAN_TOOL_DESCRIPTIONS=1` leans tool descriptions for every client (no identity stripping, no message cleaning) through `leanToolsEnabled`, and `M365_HARNESS_PROMPT=lean` keeps its old meaning; upstream `4aa827a` merged (images drawn on a tool turn go to a file, not a base64 reply) with S51, its Windows-only test assertion made path-neutral. Four tests (the flag's precedence over the harness mode, the handler actually sending the leaned schema while the identity line survives, the dialect sentence kept). Full Vitest 1304 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass, bundle carries `M365_LEAN_TOOL_DESCRIPTIONS` and `M365_IMAGE_DIR`. Tag `daily-backup-20261206` = `b62603a`; 4141 PID 41212 -> 34484, `/health` 200, live chat `DEPLOY22_OK`. |
 | Deploy 21 (2026-12-05, client family + upstream #172/#173) | COMPLETE | `66b4310`: every `request` and `upstream_http_error` observation now carries `client`, a coarse family taken from the user-agent's first token (`hermes`, `pi`, `onerig`, `openclaw`, `opencode`, `claude-code`, `codex`, `curl` or `other`; blank stays absent) and never the header itself, so the two questions still open — which client a 502 burst belonged to and which client sends a 21-tool request — stop being unanswerable. Three RED tests (two on the classifier, one on the observation allowlist) then GREEN, full Vitest 1295 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass. Also merged upstream `edd13e8` (#172: the client gets the first reply when the re-ask's answer has no call; #173): our give-up gate read that answer's parse, so a refusal spoken there never reached H52/H53 — the answer's text goes back into `judged` (which only the give-up checks read) while `parsed` keeps the first reply, and our older "ordinary prose answer" expectation now asserts #172's rule. Live on 4141: `DEPLOY21_OK`, and two observations written by hand — one `client:"hermes"`, one `client:"pi"`. Tag `daily-backup-20261205` = `cc780c7`; 4141 PID 26172 -> 41212. |
 | Deploy 20 (2026-12-03, body-header echo) | COMPLETE | `5c6a983`: a live `browser_exec` reply came back as "```browser_exec / code: js(...)" and the tool received "code: js(...)" as its code, so the snippet could never run — the same class as F1's `<command>` leak, for a body parameter. When the body's first line is exactly `<bodyParam>: ` followed by something, that echo is dropped; a body that merely mentions the word or holds an empty value is unchanged, and shell bodies get it for `command:` too. Three tests (browser body, shell body, three untouched shapes). Full Vitest 1288 passed / 10 skipped / 0 failed and core+proxy-lib tsc pass. Live on 4142 the same continuation request now returns `{"code":"js(...); page_info()"}` with the echo gone. Tag `daily-backup-20261203b` = `5c6a983`; 4141 PID 28636 -> 26172, `/health` 200, live chat `DEPLOY20_OK`. |
 | Deploy 19 (2026-12-03, S44 upstream failure logging) | COMPLETE | `5dd57c7` logs why an upstream turn failed at both catch sites (`trunc(message, 200)`) and records a coarse class on the `upstream_http_error` observation: `timeout`, `auth`, `network`, `throttle`, `upstream` or `other`, derived locally so the message itself still never enters the observations file. Two tests: the classifier's six classes plus its fixed vocabulary, and the observation allowlist accepting `reason` while dropping everything else. Full Vitest 1285 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass, bundle carries the new line. The November burst's own cause stays unknown — it predates this and its messages were never kept. Tag `daily-backup-20261203` = `5dd57c7`; 4141 PID 67648 -> 28636, `/health` 200, `/v1/quota` 200, live chat `DEPLOY19_OK`. |
@@ -230,15 +235,16 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 ## Invariants
 
 - Production checkout: `m365-proxy-daily`, branch `daily`, clean; the running
-  bundle was built at deploy 21 (`66b4310`) and every commit after it touches
-  only this plan. Rollback tags: `daily-backup-20261205` = `cc780c7`,
+  bundle was built at deploy 23 (`348d316`) and every commit after it touches
+  only this plan. Rollback tags: `daily-backup-20261206b` = `938a3d0`,
+  `daily-backup-20261206` = `b62603a`, `daily-backup-20261205` = `cc780c7`,
   `daily-backup-20261203b` = `5c6a983`,
   `daily-backup-20261203` = `5dd57c7`,
   `daily-backup-20261201d` = `9ce3a0f`,
   `daily-backup-20261201c` = `fb82a70`, `daily-backup-20261201b` = `85d53d1`,
   `daily-backup-20261201` = `5d10cfd` and `daily-backup-20261113` = `7983e8b`. Parallel tool
   calls stay off unless `M365_PARALLEL_TOOLS=1`.
-- Production port 4141 runs PID `41212` (deploy 21, started 2026-12-05; it
+- Production port 4141 runs PID `70368` (deploy 23, started 2026-12-06; it
   changes on every restart, so read the current LISTENING PID and record it
   before a run) and returns HTTP 200.
 - Rollback tags for the earlier deploys run from `daily-backup-20261110`
@@ -708,6 +714,8 @@ worker harness or briefing issue, `model` = model behaviour only.
 | S48 | A live `browser_exec` continuation returned "```browser_exec / code: js(...)": the model copied the body parameter's own header into the body, and the tool received "code: js(...)" as its code, which cannot run | proxy | FIXED `5c6a983` (deploy 20): a leading `<bodyParam>: ` echo is dropped from the body, shell `command:` included, with three tests; live on 4142 the same request now yields `js(...)` |
 | S49 | The `tools-chars` report built its verdict from the requests that carry `tools_chars` only, so the pre-deploy-18 traffic vanished: it reported "no request above the 12-tool ceiling" while the same 14-day window held 12 requests with 21 tools, and the candidate 3-vs-4 decision was being read off that number | tooling | FIXED 2026-12-05 in `~/.hermes/scripts/tools-chars-report.py`: every request in the window is counted, char statistics stay on the measured subset, and a window whose above-ceiling requests were never measured is reported as an open question rather than as "none" |
 | S50 | Upstream #172 stopped passing on the re-ask's answer, and our H52/H53 gate read that answer's parse: a refusal spoken in the answer ("I can't execute the requested terminal calls because no terminal tool is available") no longer reached the recovery path, so a first-turn pi give-up got no forcing recovery at all | integration | FIXED `e0e6e7a`: the answer's text goes into `judged`, which only the give-up checks read, while `parsed` keeps the first reply that goes out; our older expectation for an ordinary prose answer now asserts #172's rule (the client gets the first reply) |
+| S51 | Upstream `4aa827a`'s new `chat-images` test built its expected path with `new RegExp('^' + dir + '/...')`: on Windows `dir` holds unescaped backslashes and `join` uses `\`, so the test failed on this host for reasons unrelated to the change | integration | FIXED `7dccfad`: the assertion compares `dirname(path)` to `dir` and matches `basename(path)` against the file-name pattern |
+| S52 | `shellDialect` read a description that rules PowerShell out ("runs commands through bash (git-bash / MSYS), NOT PowerShell or cmd.exe") as a PowerShell claim, so a Git Bash shell was framed as PowerShell; leaning made it worse by cutting that sentence away, leaving no dialect at all | proxy | FIXED `80baea5` (deploy 23): a negated mention reads as evidence for the other dialect when the description names one, and `leanToolDescription` keeps the dialect sentence when its cut would drop it. Live on 4142 the same 21-tool Hermes request that answered `Get-ChildItem -Force` answered ```bash with `ls -la` |
 
 Add new rows as they are observed, whether or not a phase planned them; fix
 `proxy`, `integration` and `ops` rows in their own small phase with RED tests
