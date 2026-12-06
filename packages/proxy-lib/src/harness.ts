@@ -163,11 +163,35 @@ export function cleanHarnessMessages<M extends SystemMessageLike>(messages: M[])
 
 const LEAN_DESCRIPTION_CHARS = 700;
 
-/** A tool description cut to `max` characters at the last line break before it. */
+/** A sentence naming the shell a tool runs: what core's `shellDialect` reads to
+ *  route a ```bash block, and what tells the model which syntax to write. */
+const DIALECT_SENTENCE = /(?:git[- ]bash|posix|powershell|pwsh|cmd\.exe|\bbash\b|\bzsh\b|\bsh\b|\bwsl\b)/i;
+
+/** A tool description cut to `max` characters at the last line break before it,
+ *  keeping the sentence that names the shell when the cut would drop it: losing
+ *  "runs commands through bash (git-bash / MSYS), NOT PowerShell" turns a POSIX
+ *  shell into a PowerShell one for both the proxy's own routing and the model. */
 export function leanToolDescription(description: string, max = LEAN_DESCRIPTION_CHARS): string {
   if (description.length <= max) return description;
   const cut = description.lastIndexOf("\n", max);
-  return description.slice(0, cut > 0 ? cut : max).trimEnd();
+  let head = description.slice(0, cut > 0 ? cut : max).trimEnd();
+  if (!DIALECT_SENTENCE.test(head)) {
+    const sentence = description
+      .slice(head.length)
+      .split(/(?<=[.!?])\s+/)
+      .find((part) => DIALECT_SENTENCE.test(part))
+      ?.trim();
+    if (sentence) {
+      const room = max - sentence.length - 2;
+      if (room > 0) {
+        const roomCut = description.lastIndexOf("\n", room);
+        head = `${description.slice(0, roomCut > 0 ? roomCut : room).trimEnd()}\n\n${sentence}`;
+      } else {
+        head = sentence;
+      }
+    }
+  }
+  return head.slice(0, max).trimEnd();
 }
 
 interface ToolLike {
