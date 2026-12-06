@@ -63,6 +63,76 @@ describe("foldStreamText", () => {
     expect(r.answer).toBe("ZZZxy extra");
     expect(r.answer.startsWith(r.streamed)).toBe(false); // divergence recorded, not streamed
   });
+
+  // Phase 15 candidate 5: fixtures for the three shapes that cost live turns —
+  // a head that arrives late, an overlap between a delta and a snapshot, and text
+  // the model legitimately repeats (which any suffix-dedupe would silently drop).
+
+  it("keeps a late head: deltas first, the head only in the final snapshot", () => {
+    // The opposite of the live bug: the body streamed alone, then M365's snapshot
+    // carried the opening line. The client has already seen the body, so nothing
+    // more may be streamed, but the buffered answer must be the snapshot and the
+    // streamed text must still be its tail (a prepended head, never a rewrite).
+    const r = replay([{ d: "beta" }, { d: "\ngamma" }, { s: "alpha\nbeta\ngamma" }]);
+    expect(r.streamed).toBe("beta\ngamma");
+    expect(r.answer).toBe("alpha\nbeta\ngamma");
+    expect(r.answer.endsWith(r.streamed)).toBe(true);
+  });
+
+  it("streams only the new tail when a snapshot overlaps the deltas", () => {
+    // The snapshot re-states everything already streamed plus more: the overlap is
+    // not re-emitted, so the client never sees a duplicated word.
+    const r = replay([{ d: "The quick " }, { s: "The quick brown " }, { s: "The quick brown fox" }]);
+    expect(r.emitted).toEqual(["The quick ", "brown ", "fox"]);
+    expect(r.streamed).toBe("The quick brown fox");
+  });
+
+  it("keeps text the model repeats, even across a snapshot", () => {
+    // "very very very": a suffix-overlap dedupe would drop the repeats.
+    const r = replay([{ d: "very" }, { s: "very very" }, { d: " very" }]);
+    expect(r.streamed).toBe("very very very");
+    expect(r.answer).toBe("very very very");
+  });
+
+  it("keeps a repeated paragraph that the snapshot extends by its own copy", () => {
+    const r = replay([{ d: "abcabc" }, { s: "abcabcabc" }]);
+    expect(r.emitted).toEqual(["abcabc", "abc"]);
+    expect(r.answer).toBe("abcabcabc");
+  });
+
+  it("does not truncate on a stale, shorter snapshot, and grows again after it", () => {
+    const r = replay([{ d: "Hello wor" }, { s: "Hello" }, { d: "ld" }]);
+    expect(r.answer).toBe("Hello world");
+    expect(r.streamed).toBe("Hello world");
+  });
+
+  it("emits nothing for empty frames and emits an appended space", () => {
+    expect(replay([{ s: "" }, { d: "" }])).toEqual({ emitted: [], streamed: "", answer: "" });
+    const r = replay([{ d: "Ends" }, { s: "Ends " }]);
+    expect(r.emitted).toEqual(["Ends", " "]);
+    expect(r.answer).toBe("Ends ");
+  });
+
+  it("treats a repeated identical snapshot as no growth", () => {
+    const r = replay([{ d: "abc" }, { s: "abcdef" }, { s: "abcdef" }]);
+    expect(r.emitted).toEqual(["abc", "def"]);
+    expect(r.answer).toBe("abcdef");
+  });
+
+  it("adopts a same-length snapshot that differs (a correction), without re-streaming", () => {
+    // M365's post-processing rewrites characters in place ("colour" -> "color",
+    // straight quotes for curly ones). Same length, different text: the buffered
+    // answer must be M365's copy, but the client already saw the old one.
+    const r = replay([{ d: "colou" }, { s: "color" }]);
+    expect(r.streamed).toBe("colou");
+    expect(r.answer).toBe("color");
+  });
+
+  it("keeps a surrogate pair whole when the snapshot extends past it", () => {
+    const r = replay([{ d: "a🙂" }, { s: "a🙂b" }]);
+    expect(r.emitted).toEqual(["a🙂", "b"]);
+    expect(r.answer).toBe("a🙂b");
+  });
 });
 
 describe("GraphicArt image frame parsing (§14)", () => {

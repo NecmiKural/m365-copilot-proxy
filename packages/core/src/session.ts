@@ -161,20 +161,26 @@ const STREAMHUB_END_GRACE_MS = 5_000;
  * M365 mixes token deltas with full-text snapshots, and the first token often
  * arrives ONLY as a snapshot, so naive delta concatenation drops the head. The
  * rules:
- *  - `next` no longer than the current answer → no growth, emit nothing.
+ *  - `next` shorter than the current answer → stale, no growth, emit nothing.
  *  - `next` extends the current answer → advance and emit the appended suffix.
  *  - `next` is longer but DIVERGES (doesn't start with the current answer, e.g. a
- *    snapshot carrying a head the deltas never sent) → adopt it as authoritative
- *    for the buffered result but emit nothing: already-streamed bytes can't be
- *    retracted, so we never stream a non-prefix (which would dup/corrupt).
+ *    snapshot carrying a head the deltas never sent), or is the same length and
+ *    differs at all (a correction in place) → adopt it as authoritative for the
+ *    buffered result but emit nothing: already-streamed bytes can't be retracted,
+ *    so we never stream a non-prefix (which would dup/corrupt).
  * This keeps every emitted suffix a true prefix of the final answer.
  */
 export function foldStreamText(
   answer: string,
   next: string,
 ): { answer: string; emit: string | null } {
-  if (next.length <= answer.length) return { answer, emit: null };
+  if (next.length < answer.length) return { answer, emit: null };
+  if (next === answer) return { answer, emit: null };
   if (next.startsWith(answer)) return { answer: next, emit: next.slice(answer.length) };
+  // Same length and no prefix relationship: a correction in place (M365's
+  // post-processing rewrites characters — curly quotes to straight ones, a
+  // rewritten spelling). M365's copy is authoritative for the buffered result,
+  // but the client already saw the old text and nothing can be unsent.
   return { answer: next, emit: null };
 }
 
