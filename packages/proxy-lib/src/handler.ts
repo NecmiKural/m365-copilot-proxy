@@ -76,6 +76,7 @@ import {
   clientFamily,
   harnessPromptMode,
   leanHarnessTools,
+  leanToolsEnabled,
   millisecondArgsFixed,
   streamErrorsAsText,
   streamErrorText,
@@ -706,14 +707,15 @@ export async function handleChatCompletion(
   // Codex's identity lines and reminders read as injections (M365_HARNESS_PROMPT,
   // see harness.ts).
   const promptMode = harnessPromptMode(opts.userAgent);
+  const leanTools = leanToolsEnabled(opts.userAgent);
   const client = clientFamily(opts.userAgent);
   const tipless = stripGatewayToolTipsFromMessages(request.messages);
   const body: ChatBody = {
     ...request,
     messages: promptMode === "off" ? tipless : cleanHarnessMessages(tipless),
-    tools: promptMode === "lean" ? leanHarnessTools(request.tools) : request.tools,
+    tools: leanTools ? leanHarnessTools(request.tools) : request.tools,
   };
-  if (promptMode !== "off") log.debug(`Harness prompt: ${promptMode}`);
+  if (promptMode !== "off" || leanTools) log.debug(`Harness prompt: ${promptMode}, leanTools: ${leanTools}`);
   // The model ID names a backend: Chat, or the agent runtime's Cowork / Code (core backends.ts).
   const route = resolveModelRoute(request.model);
   if (route.error) {

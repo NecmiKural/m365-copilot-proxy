@@ -3761,4 +3761,37 @@ describe("the model's chain of thought as reasoning_content", () => {
       delete process.env.M365_TURN_CHUNK_BYTES;
     }
   });
+
+  it("leans tool descriptions for any user-agent under M365_LEAN_TOOL_DESCRIPTIONS=1 without cleaning messages", async () => {
+    process.env.M365_LEAN_TOOL_DESCRIPTIONS = "1";
+    try {
+      scripted.texts = [];
+      scripted.queue = [{ fullText: "```bash\nls\n```" }];
+      const tail = "EXTRA_LONG_TOOL_GUIDANCE_TAIL_SENTINEL";
+      const longDesc = `Run a shell command.\n${"detail line\n".repeat(60)}${tail}`;
+      const identityLine = "You are Claude Code, Anthropic's official CLI for Claude.";
+      const body = ChatCompletionRequest.parse({
+        model: "gpt-5.6-think-deeper",
+        stream: false,
+        tools: [{
+          type: "function",
+          function: {
+            name: "bash",
+            description: longDesc,
+            parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
+          },
+        }],
+        messages: [
+          { role: "system", content: identityLine },
+          { role: "user", content: `run ls ${Math.random()}` },
+        ],
+      });
+      await handleChatCompletion(body, new SessionPool(), { userAgent: "Hermes/0.9.4" });
+      expect(scripted.texts[0]).toContain("bash — Run a shell command.");
+      expect(scripted.texts[0]).not.toContain(tail);
+      expect(scripted.texts[0]).toContain(identityLine);
+    } finally {
+      delete process.env.M365_LEAN_TOOL_DESCRIPTIONS;
+    }
+  });
 });
