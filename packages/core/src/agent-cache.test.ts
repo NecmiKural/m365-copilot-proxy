@@ -7,6 +7,10 @@ vi.mock("@azure/msal-node", () => ({ PublicClientApplication: class {
   getTokenCache() { return { getAllAccounts: async () => [{}], deserialize: () => {}, serialize: () => "{}" }; }
   async acquireTokenSilent() { return { accessToken: "synthetic-token" }; }
 } }));
+// These tests import the real model modules, which is slow on a loaded Windows box:
+// the 5 s default timed out once under a full parallel run (S55).
+vi.setConfig({ testTimeout: 20_000 });
+
 let root: string;
 beforeEach(() => {
   vi.resetModules();

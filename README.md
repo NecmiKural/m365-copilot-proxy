@@ -950,6 +950,7 @@ not an exemption from your organization's Conditional Access policy.
 | `M365_CORS_ORIGIN` | Comma-separated browser origins allowed to call the proxy, or `*` for any. Unset, no CORS headers are sent and any request with an `Origin` header gets a 403, which stops web pages (including DNS-rebinding ones) from driving your account. CLI clients send no `Origin` and are unaffected. |
 | `M365_MAX_REQUEST_BYTES` / `M365_REQUEST_BODY_TIMEOUT_MS` | Limits on a `POST /v1/chat/completions` body: the most bytes the proxy reads (default `33554432`, 32 MiB) and the most time it waits for all of it (default `30000` ms). A longer or slower body gets a 413 or 408; invalid UTF-8 or JSON gets a 400. |
 | `M365_HARNESS_PROMPT` | For Claude Code and Codex user-agents only: `off` (default) sends their prompts as they are; `clean` drops what M365's models read as an injection — Anthropic's billing header, the "You are Claude Code / a Claude agent, built on Anthropic's Claude Agent SDK / a coding agent running in the Codex CLI" lines, and `<system-reminder>` blocks (model ID, token budget, git attribution; the environment and date ones are unwrapped); `lean` also cuts each tool description to ~700 characters. Sonnet 5 in Claude Code went from 0/3 to 3/3 with `lean` ([docs/claude-code-codex.md](docs/claude-code-codex.md), [hypotheses §39](docs/hypotheses.md)). |
+| `M365_LEAN_TOOL_DESCRIPTIONS` | Set to `1` to cut every client's tool descriptions to ~700 characters at a line break — Hermes, pi and onerig included, and without touching their prompts or identity lines (`M365_HARNESS_PROMPT` keeps its meaning for Claude Code and Codex). A 21-tool Hermes schema is 41.6k characters of JSON and a 30.8k-character `<tools>` block; the cut sends 28.4k and 19.0k. The sentence that names the shell ("runs commands through bash (git-bash / MSYS), NOT PowerShell") is always kept: the proxy routes fences by it. Measured on a live multi-turn task and on five tool-selection prompts with the full and the leaned schema: identical results, 32% less schema ([hypotheses §68](docs/hypotheses.md)). |
 | `M365_INJECT_REPLY_TOOL` | Set to `1` to inject a synthetic `reply(text)` tool. Forces every turn to be a tool call, including pure-prose answers. Cleaner contract for the model, +1 tool to the prompt (watch the Disengaged threshold). Confirmed 5/5 compliance on June 9 2026 ([hypotheses §1.1](docs/hypotheses.md)). |
 | `M365_NO_CONFAB_RETRY` / `M365_CONFAB_RETRIES` | M365's chat model sometimes produces prose instead of a tool call when it should act — either confabulating an inability ("I can't access the files, please paste them") **or** claiming a completion it never did ("I've replaced the README", with no tool call). By default the proxy detects both and re-prompts forcefully **in the same conversation** (`M365_CONFAB_RETRIES`, default `1`) to force a real action. Set `M365_NO_CONFAB_RETRY=1` to disable. |
 | `M365_NO_FENCE_RETRY` | When a tool turn has a tool block the parser can't read (a fence that never closed, an edit without its markers, a tool block inside another block that never closed, other than a Markdown document), the proxy asks once, in the same conversation, saying what was wrong and that the model may reply without it. That costs an upstream turn, and the forcing retry above is skipped after it. If the answer has no call, the client gets the first reply and none of the answer's chain of thought, as it would have without the re-ask: that answer replies to the proxy's note, which the user never saw ([hypotheses §68](docs/hypotheses.md)). Set `M365_NO_FENCE_RETRY=1` to disable ([hypotheses §51](docs/hypotheses.md)). |
@@ -1061,6 +1062,30 @@ pnpm run dev          # Start standalone proxy on :4141
 pnpm run test:unit    # Run vitest unit tests (no auth/network)
 pnpm run test:live    # Run live integration tests against M365
 ```
+
+## Reliability observations
+
+`M365_OBSERVATIONS_FILE` turns on a content-free JSONL event log (`observations.jsonl`
+beside the config dir, rotated to one backup at `M365_LOG_MAX_BYTES`): one line per
+request, recovery, argument-validation failure, upstream failure, throttle, fallback
+and quota reading. Every line is allowlisted per event kind — a prompt, a reply, a
+command, a path or a tool argument never enters it — and the conversation id is
+hashed. Requests carry `tools` (count), `tools_chars` (the tool array's JSON length,
+a schema-cost number) and `client`, a coarse family from the user-agent's first token
+(`hermes`, `pi`, `openclaw`, `opencode`, `claude-code`, `codex`, `curl`, `other`); an
+upstream failure carries `reason`, one of `timeout`, `auth`, `network`, `throttle`,
+`upstream`, `other`, derived locally from the message, which itself stays out of the
+file.
+
+Summarise it with:
+
+```sh
+node scripts/observations-summary.mjs [--since 2026-12-01T00:00:00Z]
+```
+
+which prints the event counts, the recovery rule mix and success rate, genuine 429s,
+fallbacks, then the client families, how many requests carried tools, the measured
+schema size, the tool-count distribution and the upstream failure classes.
 
 ## Known limitations
 
