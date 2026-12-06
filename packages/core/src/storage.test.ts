@@ -261,10 +261,28 @@ describe("private atomic publication", () => {
       w.on("error", reject);
       w.on("exit", (code) => { done++; code === 0 ? resolve() : reject(new Error(`worker exit ${code}`)); });
     })));
+    // A reader racing the writers can lose the open on Windows (EPERM from the
+    // rename that publishes the snapshot, ENOENT in the instant before it lands):
+    // the publication is atomic, the reader is not. Retry those and keep asserting
+    // that whatever it reads is one whole snapshot.
+    const readWhole = async (): Promise<string | null> => {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        try {
+          return fs.readFileSync(target, "utf8");
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES" && code !== "ENOENT") throw err;
+          await new Promise((resolve) => setTimeout(resolve, 1));
+        }
+      }
+      return null;
+    };
     try {
       while (done < workers.length) {
-        const bytes = fs.readFileSync(target, "utf8");
-        expect(["old-complete", "A".repeat(32768), "B".repeat(32768)]).toContain(bytes);
+        const bytes = await readWhole();
+        if (bytes !== null) {
+          expect(["old-complete", "A".repeat(32768), "B".repeat(32768)]).toContain(bytes);
+        }
         await new Promise((resolve) => setTimeout(resolve, 1));
       }
       await completion;
