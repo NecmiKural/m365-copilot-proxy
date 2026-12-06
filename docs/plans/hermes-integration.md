@@ -141,6 +141,12 @@ external `runtime/` folder.
   every stall or unplanned bug in the Issue tracker, timeouts on long
   commands, stop only on a real HTTP 429, do not end the turn while steps
   remain, close 4142.
+- Isolated 4142 runs use `runtime/work/scripts/start-4142-with-logging.sh` (gate
+  reads the live production PID/HEAD, requires a clean tree level with
+  `origin/<branch>`, prints `CODE_UNDER_TEST`, proves debug-log growth) and are
+  closed with `runtime/work/scripts/stop-4142.sh` (refuses unless the pid file
+  matches the listener, proves production untouched). Do not start 4142 by hand:
+  the hand-rolled start is what hid S56 for three weeks.
 - Install is `pnpm install` (`packageManager: pnpm@10.32.1`): `npm install` fails
   on this lockfile with `Cannot read properties of null (reading 'edgesOut')`, and
   a merge that touches no `package.json` needs none. A root `vitest run` in the
