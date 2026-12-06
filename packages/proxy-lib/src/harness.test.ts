@@ -242,6 +242,29 @@ describe("leanToolDescription", () => {
     expect(leanToolDescription(bash)).toBe(bash);
   });
 
+  it("keeps the sentence that names the shell dialect when it cuts", () => {
+    // The proxy reads that sentence itself (core shellDialect) to route a
+    // ```bash block, and the model reads it to know which syntax to write: a cut
+    // that drops it turns a POSIX shell into a PowerShell one.
+    const terminal = [
+      "Run shell commands on the OS/shell/backend named in your environment section. The working directory, files and exported variables persist between calls: activate a virtualenv or export once, not before every command.",
+      "",
+      "Use read_file, search_files, patch and write_file instead of cat/head/tail, grep/find/ls, sed/awk and echo/heredoc. Output is auto-truncated with the full text saved to a file; never pipe through head/tail to shorten it.",
+      "",
+      "Shell: on this Windows host your `terminal` tool runs commands through bash (git-bash / MSYS), NOT PowerShell or cmd.exe. Use POSIX shell syntax (`ls`, `$HOME`, `&&`, `|`, single-quoted strings) inside terminal calls.",
+    ].join("\n");
+    const leaned = leanToolDescription(terminal);
+    expect(leaned.length).toBeLessThanOrEqual(700);
+    expect(leaned).toContain("bash (git-bash / MSYS)");
+    expect(leaned).toContain("Run shell commands on the OS/shell/backend");
+    // A description with no dialect sentence is cut exactly as before.
+    const plain = `Intro line.\n${"filler line\n".repeat(80)}END_SENTINEL`;
+    const cut = leanToolDescription(plain);
+    expect(cut.length).toBeLessThanOrEqual(700);
+    expect(cut.startsWith("Intro line.")).toBe(true);
+    expect(cut).not.toContain("END_SENTINEL");
+  });
+
   it("cuts only the tools over the cap, keeping the others the same objects", () => {
     const short = { type: "function", function: { name: "Read", description: "Reads a file.", parameters: {} } };
     const long = { type: "function", function: { name: "Bash", description: `${bash}\n${"x".repeat(800)}`, parameters: {} } };

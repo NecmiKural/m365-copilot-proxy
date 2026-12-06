@@ -546,6 +546,13 @@ export function shellDialect(
   // nested `exec_command` runs, so only the name is read (and the host decides).
   const description = isCodeModeExecTool(shell) ? "" : shell.function.description ?? "";
   const claim = `${shell.function.name} ${description}`.toLowerCase();
+  // A description that rules PowerShell out ("…runs commands through bash
+  // (git-bash / MSYS), NOT PowerShell or cmd.exe") is evidence for the other
+  // dialect, not for this one: Hermes's `terminal` on Windows read as a
+  // PowerShell tool and the model wrote `Get-ChildItem` for a Git Bash shell.
+  const rulesOutPowerShell =
+    /(?:\bnot\b|\bnever\b|n't|instead of|rather than|without)\s+(?:use\s+)?`?(?:powershell|pwsh|cmd\.exe)/.test(claim);
+  if (rulesOutPowerShell && /\b(bash|zsh|posix|wsl)\b/.test(claim)) return "posix";
   // PowerShell first: a tool described as "run a powershell command" may still be
   // *named* something generic like `shell`, and `sh` would match it by substring.
   if (/\b(powershell|pwsh|cmd\.exe)\b/.test(claim)) return "powershell";

@@ -690,6 +690,34 @@ describe("hostPlatformNote", () => {
     expect(findWriteTool([editFile])).toBeUndefined();
   });
 
+  it("does not read a description that rules PowerShell out as a PowerShell claim", () => {
+    // Hermes's `terminal` on this Windows host, verbatim (the sentence that
+    // declares the shell is the second paragraph).
+    const hermesTerminal: ToolDef = {
+      type: "function",
+      function: {
+        name: "terminal",
+        description: [
+          "Run shell commands on the OS/shell/backend named in your environment section.",
+          "",
+          "Shell: on this Windows host your `terminal` tool runs commands through bash (git-bash / MSYS), NOT PowerShell or cmd.exe. Use POSIX shell syntax (`ls`, `$HOME`, `&&`, `|`, single-quoted strings) inside terminal calls.",
+        ].join("\n"),
+        parameters: { type: "object", properties: { command: { type: "string" } } },
+      },
+    };
+    expect(shellDialect(hermesTerminal, "win32")).toBe("posix");
+    // A tool that really runs PowerShell still reads that way, ruled-in or plain.
+    expect(shellDialect({
+      type: "function",
+      function: { name: "run", description: "Run a PowerShell command; not bash.", parameters: {} },
+    }, "win32")).toBe("powershell");
+    // Ruling PowerShell out without naming another shell proves nothing.
+    expect(shellDialect({
+      type: "function",
+      function: { name: "run", description: "Runs commands. Not PowerShell or cmd.exe.", parameters: {} },
+    }, "win32")).toBe("powershell");
+  });
+
   it("reads the dialect off the tool, and M365_HOST_SHELL overrides it", () => {
     expect(shellDialect(bash, "win32")).toBe("posix");
     expect(shellDialect(powershell, "win32")).toBe("powershell");
