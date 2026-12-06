@@ -19,7 +19,15 @@ export default defineConfig({
     projects: [
       {
         plugins: [stripShebang()],
-        test: { name: "unit", exclude: ["**/node_modules/**", "**/.test-tmp/**", "**/settlement-native.test.ts"] },
+        test: {
+          name: "unit",
+          // Several suites import the real auth/model modules, and on this Windows
+          // box a full parallel run competes with the running proxy: at the 5 s
+          // default they timed out intermittently, and 20 s still did once under a
+          // double run. The ceiling only matters when a test really hangs (S55).
+          testTimeout: 60_000,
+          exclude: ["**/node_modules/**", "**/.test-tmp/**", "**/settlement-native.test.ts"],
+        },
       },
       {
         test: {
