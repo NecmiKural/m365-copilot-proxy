@@ -6,6 +6,7 @@ import {
   isAgentHarnessUserAgent,
   leanHarnessTools,
   leanToolDescription,
+  leanToolsEnabled,
   clientFamily,
   millisecondArgsFixed,
   streamErrorsAsText,
@@ -249,6 +250,29 @@ describe("leanToolDescription", () => {
     expect(out[1].function.description).toBe(bash);
     expect(out[1].function.parameters).toBe(long.function.parameters);
     expect(leanHarnessTools(undefined)).toBeUndefined();
+  });
+
+  describe("leanToolsEnabled", () => {
+    afterEach(() => {
+      delete process.env.M365_HARNESS_PROMPT;
+      delete process.env.M365_LEAN_TOOL_DESCRIPTIONS;
+    });
+
+    it("leans tool descriptions for any client when M365_LEAN_TOOL_DESCRIPTIONS=1 without turning on prompt cleaning", () => {
+      expect(leanToolsEnabled("Hermes/0.9.4")).toBe(false);
+      process.env.M365_LEAN_TOOL_DESCRIPTIONS = "1";
+      expect(leanToolsEnabled("Hermes/0.9.4")).toBe(true);
+      expect(leanToolsEnabled("pi/1.0.3")).toBe(true);
+      expect(leanToolsEnabled(undefined)).toBe(true);
+      expect(harnessPromptMode("Hermes/0.9.4")).toBe("off");
+      expect(harnessPromptMode("claude-cli/2.1.303")).toBe("off");
+    });
+
+    it("also enables leaning when M365_HARNESS_PROMPT=lean matches an agent harness user-agent", () => {
+      process.env.M365_HARNESS_PROMPT = "lean";
+      expect(leanToolsEnabled("claude-cli/2.1.303")).toBe(true);
+      expect(leanToolsEnabled("Hermes/0.9.4")).toBe(false);
+    });
   });
 });
 

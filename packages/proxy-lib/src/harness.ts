@@ -130,6 +130,15 @@ export function harnessPromptMode(userAgent: string | null | undefined): Harness
   return mode === "clean" || mode === "lean" ? mode : "off";
 }
 
+/** Whether tool descriptions should be cut to ~700 characters at a line break:
+ *  either for an agent harness under `M365_HARNESS_PROMPT=lean`, or for any client
+ *  (Hermes, pi, onerig) when `M365_LEAN_TOOL_DESCRIPTIONS=1` is set without
+ *  touching the client's system prompt or identity lines. */
+export function leanToolsEnabled(userAgent: string | null | undefined): boolean {
+  if (process.env.M365_LEAN_TOOL_DESCRIPTIONS?.trim() === "1") return true;
+  return harnessPromptMode(userAgent) === "lean";
+}
+
 const BILLING_HEADER = /^x-anthropic-billing-header:[^\n]*(?:\n|$)/gm;
 const HARNESS_IDENTITY =
   /^You are (?:Claude Code, Anthropic's official CLI for Claude|a Claude agent, built on Anthropic's Claude Agent SDK|a coding agent running in the Codex CLI)\b[^\n]*(?:\n|$)/gm;
