@@ -69,11 +69,12 @@ never recorded (S45). Everything needed to continue is in this file and the
 external `runtime/` folder.
 
 **State at this handoff**
-- Production: `m365-proxy-daily`, branch `daily`, deploy 23 `348d316`
-  (2026-12-06; later commits are plan documentation only), PID `70368` started
-  from that build, `/health` 200, `/v1/quota` serving observed counters, and the
+- Production: `m365-proxy-daily`, branch `daily`, deploy 24 `4a1a187`
+  (2026-12-06; later commits are plan documentation only), PID `26108` started
+  from that build, `/health` 200, `/v1/quota` serving observed counters, the
   observations carrying `tools_chars`, a `client` family on requests and
-  upstream failures, and a `reason` class on upstream failures.
+  upstream failures, and a `reason` class on upstream failures, and
+  `M365_LEAN_TOOL_DESCRIPTIONS=1` on.
 - Deploy 15 merged upstream `fb80ac5` (144 commits) into `dev/integration` and
   then into `daily`; the earlier drift is closed. Deploy 14 (2026-11-22) stays
   recorded retroactively and has no rollback tag (S45).
@@ -202,6 +203,7 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 | Thirteenth production deploy (S42) | COMPLETE | 2026-11-13: tag `daily-backup-20261113` = `7983e8b`; upstream `main` unchanged; `dev/integration` merged `--no-ff` as `6c114d0`; install, build, full Vitest (521 passed, 6 skipped) and core/proxy-lib tsc pass; change present in `packages/proxy/.output`; 4141 restarted via scheduled task, PID 29996 -> 2072, `/health` 200, live chat OK. |
 | Deploy 14 (2026-11-22, recorded retroactively) | COMPLETE, undocumented at the time | `daily` reached `edf16d7` through PRs #70, #114, #115, #116 (ours), #141 (upstream log rotation) and #142-#144 plus their upstream wave (#134, #105, the rolling debug-log window), 198 commits beyond the thirteenth deploy. Production restarted at 2026-11-22 02:22:29 on that commit (PID 77252, `/health` 200). No Status row, no `daily-backup-20261122` tag and no Invariants update were made then (S45); the tag is deliberately not created retroactively, because it would misstate the rollback point, so `daily-backup-20261113` stays the newest. |
 | Phase 15 round-3 gate, tools-chars report correction (S49) | COMPLETE, decision still open | The report computed its distribution from the requests that carry `tools_chars`, so every request from before deploy 18 disappeared and the verdict claimed "no request above the 12-tool ceiling in this window" while the same window held 12 requests with 21 tools. It now counts every request in the window, shows `measured` per row, keeps the char statistics only where the field exists, and says the size question is open when the above-ceiling requests were never measured. Re-run against the same 14-day window: 195 requests (with `tools_chars`: 50, without: 145), 12 above the ceiling with 0 measured, verdict "size question stays open". Counts cross-checked independently from `observations.jsonl`. The script lives outside the repositories (`~/.hermes/scripts/tools-chars-report.py`), so only this row records it. |
+| Phase 15 candidate 5, snapshot/delta reconciliation fixtures | COMPLETE | Eleven fixtures for the three shapes that cost live turns: a head that arrives only in the final snapshot after its body streamed (streamed text must stay its tail), a snapshot that overlaps text the deltas already sent (only the new tail is emitted), and text the model legitimately repeats, "very very very" and "abcabcabc", which a suffix dedupe would silently drop; plus stale shorter snapshots, empty frames, an appended space, repeated identical snapshots and a surrogate pair at the cut. One fixture failed and found a real gap: a **same-length snapshot with different text** was ignored entirely, so the buffered answer kept the pre-correction text while M365 held the correction (`colou` vs `color`) — `foldStreamText` now adopts it and still never re-streams. Full Vitest 1315 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass. Deploy 24, tag `daily-backup-20261206c` = `48775ea`; 4141 PID 27580 -> 26108, live streaming turn returned 9 content chunks spelling `1\n2\n3\n4\n5`, `finish_reason: stop`. |
 | Phase 15 candidate 3 live acceptance and production flag | COMPLETE, flag on | Two bounded live runs on isolated 127.0.0.1:4142 with the real 21-tool Hermes schema, A/B against the full descriptions. (1) Multi-turn task (create a directory, write a three-line file, read it back): identical in both arms — 2 turns, 1 composite `terminal` call, 0 malformed arguments, file byte-exact, ends in prose — while the schema went 41,425 -> 28,246 chars. (2) Tool selection, five prompts covering the tools the cut shortens most (`browser_exec` 2,668 -> 376, `execute_code` 2,540 -> 652, `write_file` 727 -> 700) plus two untouched: identical case by case in both arms — `browser_exec` chosen for the browser task, `terminal` chosen for the other four (the model's own terminal-first bias, not a leaning effect), arguments valid in both. Production then enabled `M365_LEAN_TOOL_DESCRIPTIONS=1` in `start-proxy.cmd`; a live 21-tool request through 4141 logged `tools_chars: 28246` against 41,425 and answered ```bash with `printf`/`find`. Evidence: `runtime/reports/lean-acceptance-{on,off}.json`, `runtime/reports/lean-selection-{on,off}.json`. |
 | Deploy 23 (2026-12-06, S52 negated PowerShell claim) | COMPLETE | `348d316`: `shellDialect` read Hermes's `terminal` description ("runs commands through bash (git-bash / MSYS), NOT PowerShell or cmd.exe") as a PowerShell claim, so the proxy framed a Git Bash shell as PowerShell; a negated mention now reads as evidence for the other dialect when the description names one. Two RED tests then GREEN (Hermes's verbatim description reads `posix`, a real PowerShell tool still reads `powershell`, ruling PowerShell out without naming another shell proves nothing); full Vitest 1306 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass. Live on isolated 127.0.0.1:4142 with `M365_LEAN_TOOL_DESCRIPTIONS=1` and the real 21-tool schema, the same request that answered `Get-ChildItem -Force` under the old cut answered ```bash with `pwd && printf ... && ls -la` and logged `tools_chars: 28246` against 41,625 raw. Tag `daily-backup-20261206b` = `938a3d0`; 4141 PID 34484 -> 70368, `/health` 200, live chat `DEPLOY23_OK`; 4142 closed. |
 | Deploy 22 (2026-12-06, Phase 15 candidate 3 + upstream 4aa827a) | COMPLETE | `938a3d0`: `M365_LEAN_TOOL_DESCRIPTIONS=1` leans tool descriptions for every client (no identity stripping, no message cleaning) through `leanToolsEnabled`, and `M365_HARNESS_PROMPT=lean` keeps its old meaning; upstream `4aa827a` merged (images drawn on a tool turn go to a file, not a base64 reply) with S51, its Windows-only test assertion made path-neutral. Four tests (the flag's precedence over the harness mode, the handler actually sending the leaned schema while the identity line survives, the dialect sentence kept). Full Vitest 1304 passed / 10 skipped / 0 failed, core+proxy-lib tsc pass, bundle carries `M365_LEAN_TOOL_DESCRIPTIONS` and `M365_IMAGE_DIR`. Tag `daily-backup-20261206` = `b62603a`; 4141 PID 41212 -> 34484, `/health` 200, live chat `DEPLOY22_OK`. |
@@ -236,8 +238,9 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
 ## Invariants
 
 - Production checkout: `m365-proxy-daily`, branch `daily`, clean; the running
-  bundle was built at deploy 23 (`348d316`) and every commit after it touches
-  only this plan. Rollback tags: `daily-backup-20261206b` = `938a3d0`,
+  bundle was built at deploy 24 (`4a1a187`) and every commit after it touches
+  only this plan. Rollback tags: `daily-backup-20261206c` = `48775ea`,
+  `daily-backup-20261206b` = `938a3d0`,
   `daily-backup-20261206` = `b62603a`, `daily-backup-20261205` = `cc780c7`,
   `daily-backup-20261203b` = `5c6a983`,
   `daily-backup-20261203` = `5dd57c7`,
@@ -249,7 +252,7 @@ debug logs, form a hypothesis, test it, and record it in `docs/hypotheses.md`.
   `~/.config/opencode-m365/start-proxy.cmd`): tool descriptions are cut to 700
   characters for every client. A 21-tool Hermes turn logs `tools_chars: 28246`
   instead of 41,425; removing the one `set` line and restarting reverts it.
-- Production port 4141 runs PID `27580` (deploy 23 plus the lean flag, started 2026-12-06; it
+- Production port 4141 runs PID `26108` (deploy 24, started 2026-12-06; it
   changes on every restart, so read the current LISTENING PID and record it
   before a run) and returns HTTP 200.
 - Rollback tags for the earlier deploys run from `daily-backup-20261110`
@@ -722,6 +725,7 @@ worker harness or briefing issue, `model` = model behaviour only.
 | S51 | Upstream `4aa827a`'s new `chat-images` test built its expected path with `new RegExp('^' + dir + '/...')`: on Windows `dir` holds unescaped backslashes and `join` uses `\`, so the test failed on this host for reasons unrelated to the change | integration | FIXED `7dccfad`: the assertion compares `dirname(path)` to `dir` and matches `basename(path)` against the file-name pattern |
 | S52 | `shellDialect` read a description that rules PowerShell out ("runs commands through bash (git-bash / MSYS), NOT PowerShell or cmd.exe") as a PowerShell claim, so a Git Bash shell was framed as PowerShell; leaning made it worse by cutting that sentence away, leaving no dialect at all | proxy | FIXED `80baea5` (deploy 23): a negated mention reads as evidence for the other dialect when the description names one, and `leanToolDescription` keeps the dialect sentence when its cut would drop it. Live on 4142 the same 21-tool Hermes request that answered `Get-ChildItem -Force` answered ```bash with `ls -la` |
 | S53 | Enabling a new env var in `start-proxy.cmd` by inserting LF-only lines into a CRLF batch file left the flag silently off: cmd.exe merged the bare-LF `set` with the next line, so the proxy started with the variable unset and the first production check still logged `tools_chars: 41425` | ops | FIXED the same hour by normalising the file back to CRLF; the restarted PID then logged `28246`. Any edit to that `.cmd` must keep CRLF endings |
+| S54 | `storage.test.ts`'s competing-writer loop flaked once on Windows: the reader's `readFileSync` hit `EPERM` from the rename that publishes the snapshot, so a correct implementation failed the suite | ops | FIXED in `ac9ddf3`: the read retries `EPERM`/`EBUSY`/`EACCES`/`ENOENT` up to 50 times and still asserts every read is one whole snapshot; three consecutive runs of the file are clean |
 
 Add new rows as they are observed, whether or not a phase planned them; fix
 `proxy`, `integration` and `ops` rows in their own small phase with RED tests
