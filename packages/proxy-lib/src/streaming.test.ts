@@ -998,6 +998,21 @@ describe("follow-up turns and give-ups (Windows / pi, measured)", () => {
     scripted.queue = [];
   });
 
+  // M365 has sent one tool-bearing reply twice, byte for byte, in a single message,
+  // and a doubled reply is one call to the client. This pins that outcome: the live
+  // payload that made the prose-document check read it as text was not reproduced, so
+  // the collapse itself is covered by `repeat.test.ts`, not by this test.
+  it("parses a tool reply M365 sent twice as one call", async () => {
+    const call = "```bash\nls -la\n```";
+    scripted.result = null;
+    scripted.texts = [];
+    scripted.queue = [{ fullText: `${call}${call}` }];
+    const m = await ask([{ role: "user", content: `twice ${Math.random()}` }], new SessionPool());
+    expect(m.tool_calls).toHaveLength(1);
+    expect(JSON.parse(m.tool_calls[0].function.arguments)).toEqual({ command: "ls -la" });
+    scripted.queue = [];
+  });
+
   it("names a follow-up tool result after the call that produced it", async () => {
     scripted.result = null;
     scripted.texts = [];

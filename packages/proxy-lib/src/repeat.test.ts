@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callLoopKey, callLoopNote } from "./repeat.js";
+import { callLoopKey, callLoopNote, collapseExactRepeatedToolReply } from "./repeat.js";
 
 const call = (name: string, args: string) => ({ role: "assistant", tool_calls: [{ function: { name, arguments: args } }] });
 const result = () => ({ role: "tool" });
@@ -95,5 +95,30 @@ describe("callLoopNote", () => {
   it("keys a call by its tool and exact arguments", () => {
     expect(callLoopKey({ function: { name: "shell", arguments: "{}" } })).toBe("shell|{}");
     expect(callLoopKey({ function: { name: "shell" } })).toBe("shell|");
+  });
+});
+
+describe("collapseExactRepeatedToolReply", () => {
+  const tools = [{ function: { name: "bash" } }];
+  const call = "```bash\nls -la\n```";
+
+  it("collapses two byte-identical copies of a tool call into one", () => {
+    expect(collapseExactRepeatedToolReply(`${call}${call}`, tools)).toBe(call);
+    const withProse = `Let me look.\n${call}\n`;
+    expect(collapseExactRepeatedToolReply(`${withProse}${withProse}`, tools)).toBe(withProse);
+  });
+
+  it("leaves doubled prose, odd lengths and near-copies alone", () => {
+    expect(collapseExactRepeatedToolReply("Yes.Yes.", tools)).toBe("Yes.Yes.");
+    expect(collapseExactRepeatedToolReply(`${call}${call}x`, tools)).toBe(`${call}${call}x`);
+    // Same length, one character apart: the halves are not identical.
+    const near = call.replace("ls -la", "ls -lb");
+    expect(near.length).toBe(call.length);
+    expect(collapseExactRepeatedToolReply(`${call}${near}`, tools)).toBe(`${call}${near}`);
+  });
+
+  it("only collapses when the half is a call to a tool this request offered", () => {
+    expect(collapseExactRepeatedToolReply(`${call}${call}`, [{ function: { name: "read_file" } }])).toBe(`${call}${call}`);
+    expect(collapseExactRepeatedToolReply(`${call}${call}`, undefined)).toBe(`${call}${call}`);
   });
 });

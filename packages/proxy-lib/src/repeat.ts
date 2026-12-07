@@ -51,3 +51,25 @@ export function callLoopNote(history: ReadonlyArray<HistoryLike>, threshold = CA
     "Its result is already above. Do not send it unchanged again: change what failed, take a different step, or answer the user with what you have.",
   ].join("\n");
 }
+
+/**
+ * M365 sometimes sends one tool-bearing reply twice, byte for byte, in a single
+ * message (a live shape; the second copy is what made the parser see two fences and
+ * classify the whole thing as prose). Collapse it back to one copy — but only when
+ * the half is really a call to a tool this request offered, so doubled prose and
+ * genuinely repeated text survive untouched.
+ */
+export function collapseExactRepeatedToolReply<T extends { function: { name: string } }>(
+  text: string,
+  tools: ReadonlyArray<T> | undefined,
+): string {
+  if (!tools?.length || text.length === 0 || text.length % 2 !== 0) return text;
+  const half = text.length / 2;
+  const first = text.slice(0, half);
+  if (first !== text.slice(half)) return text;
+  const names = new Set(tools.map((t) => t.function.name));
+  for (const match of first.matchAll(/^[ \t]*(?:`{3,}|~{3,})[ \t]*([\w.-]+)[ \t]*$/gm)) {
+    if (names.has(match[1])) return first;
+  }
+  return text;
+}
