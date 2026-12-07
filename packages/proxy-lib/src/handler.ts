@@ -68,7 +68,7 @@ import { ChatCompletionRequest } from "./schemas.js";
 import { toolTurnNarration } from "./narration.js";
 import { chatImageDir, renderImagesMarkdown, withoutInlineImages } from "./chat-images.js";
 import { maxTurnParts, planFullPrompt, planText, turnChunkBytes } from "./replay.js";
-import { callLoopNote } from "./repeat.js";
+import { callLoopNote, collapseExactRepeatedToolReply } from "./repeat.js";
 import { estimateTokens, reportsUsage } from "./usage.js";
 import {
   cleanHarnessMessages,
@@ -1641,6 +1641,13 @@ export async function handleChatCompletion(
     if ("error" in result) return failedRequest(result.error);
     conv.sentMessageCount = body.messages.length;
     let fullText = stopAtFabricatedResult(result.fullText);
+    // M365 sometimes sends the whole tool-bearing reply twice in one message; the
+    // second copy is what turns one call into "two fences", which then reads as prose.
+    const unsplit = collapseExactRepeatedToolReply(fullText, body.tools);
+    if (unsplit !== fullText) {
+      fullText = unsplit;
+      log.info("Collapsed a doubled tool reply (the message was one reply sent twice)");
+    }
     // The reply that answered the client, for what the model says beside its call
     // (toolTurnNarration): a re-ask's answer talks to the proxy, not the user.
     let saidIn = fullText;
