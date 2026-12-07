@@ -998,6 +998,34 @@ describe("follow-up turns and give-ups (Windows / pi, measured)", () => {
     scripted.queue = [];
   });
 
+  // "echo done" closes a step without doing anything: the client runs it, sees a
+  // clean exit, and the user gets "done". Ask once whether the work is finished.
+  it("asks once when a do-nothing shell call closes the turn", async () => {
+    scripted.result = null;
+    scripted.texts = [];
+    scripted.queue = [
+      { fullText: "```bash\necho done\n```" },
+      { fullText: "The task is complete: three files were written." },
+    ];
+    const m = await ask([{ role: "user", content: `noop ${Math.random()}` }], new SessionPool());
+    expect(scripted.texts).toHaveLength(2);
+    expect(m.tool_calls ?? []).toHaveLength(0);
+    expect(m.content).toContain("task is complete");
+    // M365_NO_NOOP_RETRY=1 keeps the original call.
+    process.env.M365_NO_NOOP_RETRY = "1";
+    try {
+      scripted.texts = [];
+      scripted.queue = [{ fullText: "```bash\necho done\n```" }];
+      const kept = await ask([{ role: "user", content: `noop ${Math.random()}` }], new SessionPool());
+      expect(kept.tool_calls).toHaveLength(1);
+      expect(kept.tool_calls[0].function.name).toBe("bash");
+      expect(scripted.texts).toHaveLength(1);
+    } finally {
+      delete process.env.M365_NO_NOOP_RETRY;
+    }
+    scripted.queue = [];
+  });
+
   // M365 has sent one tool-bearing reply twice, byte for byte, in a single message,
   // and a doubled reply is one call to the client. This pins that outcome: the live
   // payload that made the prose-document check read it as text was not reproduced, so

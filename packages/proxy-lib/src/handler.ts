@@ -68,7 +68,7 @@ import { ChatCompletionRequest } from "./schemas.js";
 import { toolTurnNarration } from "./narration.js";
 import { chatImageDir, renderImagesMarkdown, withoutInlineImages } from "./chat-images.js";
 import { maxTurnParts, planFullPrompt, planText, turnChunkBytes } from "./replay.js";
-import { callLoopNote, collapseExactRepeatedToolReply } from "./repeat.js";
+import { callLoopNote, collapseExactRepeatedToolReply, isNoOpShellCommand } from "./repeat.js";
 import { estimateTokens, reportsUsage } from "./usage.js";
 import {
   cleanHarnessMessages,
@@ -189,6 +189,10 @@ function recoveryPrompt(body: ChatBody, reason: "confab" | "remote" | "halluc", 
   return `${correction}\n\nUse ONE fenced tool call with an exact tool name and the argument format below, then wait for its <tool_response>. Output only that single tool block, nothing else.\n\n${definitions}`;
 }
 
+
+/** Asked once when a shell call that does nothing closes the turn: it cannot have
+ *  advanced the task, so either the work is finished or a real command is missing. */
+const NOOP_SHELL_PROMPT = "That command does nothing, so it cannot advance the task. If the work is complete, reply with the final summary as plain text and no tool block. Otherwise run the next real command.";
 
 /** A refusal that names a capability this request does not provide is accurate:
  *  answer it once with the tools that are here instead of asking again blindly.
@@ -1805,6 +1809,33 @@ export async function handleChatCompletion(
           },
         }),
       };
+    }
+
+    // A shell call that does nothing (`echo done`, `true`) is narration, not work: the
+    // client runs it, sees a clean exit, and the step closes as if the task had been
+    // carried out. Ask once whether it is actually finished. M365_NO_NOOP_RETRY=1 skips.
+    if (
+      parsed.hasToolCalls && parsed.toolCalls.length === 1 &&
+      !recoveryAttempted && !process.env.M365_NO_NOOP_RETRY
+    ) {
+      const shellName = findRecognizedShellTool(body.tools ?? [])?.function.name;
+      const call = parsed.toolCalls[0];
+      let arguments_: Record<string, unknown> | null = null;
+      try { arguments_ = JSON.parse(call.function.arguments || "{}"); } catch { arguments_ = null; }
+      const command = typeof arguments_?.command === "string" ? arguments_.command
+        : typeof arguments_?.cmd === "string" ? arguments_.cmd : undefined;
+      if (shellName && call.function.name === shellName && command && isNoOpShellCommand(command)) {
+        log.info(`No-op shell call (${trunc(command, 60)}) — asking once whether the work is done`);
+        text = NOOP_SHELL_PROMPT;
+        const retry = await runBuffered(undefined, { forcing: true });
+        if (!("error" in retry)) {
+          conv.sentMessageCount = body.messages.length;
+          fullText = stopAtFabricatedResult(retry.fullText);
+          saidIn = fullText;
+          ({ parsed, judged } = parseReply(fullText, body.tools));
+          log.info(`After the no-op shell retry: hasToolCalls=${parsed.hasToolCalls}, count=${parsed.toolCalls.length}`);
+        }
+      }
     }
 
     // Validate parsed arguments before exposing tool_calls. A genuine schema
