@@ -68,6 +68,7 @@ import { ChatCompletionRequest } from "./schemas.js";
 import { toolTurnNarration } from "./narration.js";
 import { chatImageDir, renderImagesMarkdown, withoutInlineImages } from "./chat-images.js";
 import { maxTurnParts, planFullPrompt, planText, turnChunkBytes } from "./replay.js";
+import { callLoopNote } from "./repeat.js";
 import { estimateTokens, reportsUsage } from "./usage.js";
 import {
   cleanHarnessMessages,
@@ -862,9 +863,16 @@ export async function handleChatCompletion(
     const delta = newMessages.length > 0 ? formatDeltaMessages(newMessages, body.messages) : "";
     if (delta.length > 0) {
       text = delta;
+      // A client that re-sends the same call unchanged is looping (repeat.ts): say so
+      // once, before the result the model is about to read, or nothing breaks the cycle.
+      const loopNote = process.env.M365_NO_LOOP_NOTE ? null : callLoopNote(body.messages);
+      if (loopNote) {
+        text = `${loopNote}\n\n${text}`;
+        log.info("Prepended the identical-call loop note");
+      }
       // Only a tool result is the thing the note corrects the model about.
       if (conv.pendingNote && newMessages.some((m) => m.role === "tool")) {
-        text = `${conv.pendingNote}\n\n${delta}`;
+        text = `${conv.pendingNote}\n\n${text}`;
         log.info("Prepended the only-the-first-call-ran note (last reply was partly executed)");
       }
       const plan = planText(text, turnLimit(pool, model, chat));

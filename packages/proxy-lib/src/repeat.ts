@@ -1,0 +1,53 @@
+// The model re-sending the same call, unchanged, is a loop: its result is
+// already in the conversation, so the repeat buys nothing and, on a metered
+// model, costs a turn of the day's allowance. Ported from the idea in
+// TheSorian/M365CopilotOpencodePlus (MIT), which recorded a live `git push`
+// replaying twelve times behind the same error while the model narrated that it
+// had no tools. The threshold is three: two identical calls is a wasted round
+// trip, three is a loop.
+
+/** The least history of one call that counts as a loop. */
+export const CALL_LOOP_THRESHOLD = 3;
+
+interface ToolCallLike {
+  function: { name: string; arguments?: string };
+}
+
+interface HistoryLike {
+  role: string;
+  tool_calls?: ToolCallLike[];
+}
+
+/** One call's identity: the tool and the exact arguments it was given. */
+export function callLoopKey(call: ToolCallLike): string {
+  return `${call.function.name}|${call.function.arguments ?? ""}`;
+}
+
+/**
+ * The note to prepend when the history ends in the same call, repeated. The walk
+ * stops at the last user message — a new instruction starts a new piece of work,
+ * and repeating a call across that boundary is not the same loop.
+ */
+export function callLoopNote(history: ReadonlyArray<HistoryLike>, threshold = CALL_LOOP_THRESHOLD): string | null {
+  const keys: string[] = [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const message = history[i];
+    if (message.role === "user") break;
+    if (message.role !== "assistant" || !Array.isArray(message.tool_calls)) continue;
+    for (let j = message.tool_calls.length - 1; j >= 0; j--) keys.push(callLoopKey(message.tool_calls[j]));
+  }
+  if (keys.length === 0) return null;
+  const key = keys[0];
+  let repeats = 0;
+  while (repeats < keys.length && keys[repeats] === key) repeats++;
+  if (repeats < threshold) return null;
+
+  const bar = key.indexOf("|");
+  const name = key.slice(0, bar);
+  const args = key.slice(bar + 1);
+  const shown = args.length > 220 ? `${args.slice(0, 220)}...` : args;
+  return [
+    `Note: this exact call has already been sent ${repeats} times, unchanged — \`${name}\` with arguments \`${shown}\`.`,
+    "Its result is already above. Do not send it unchanged again: change what failed, take a different step, or answer the user with what you have.",
+  ].join("\n");
+}

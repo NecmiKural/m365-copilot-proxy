@@ -968,6 +968,36 @@ describe("follow-up turns and give-ups (Windows / pi, measured)", () => {
   // A pi session is delta turns from turn 2 on. The delta path labelled every
   // tool result name="unknown" with no command — the misread formatMessages was
   // fixed for, and the turn on which live runs said "bash is not enabled".
+  // A client that re-sends the same call unchanged is looping: the result is
+  // already in the conversation, and on a metered model each repeat spends a turn
+  // of the day's allowance. Ported from TheSorian/M365CopilotOpencodePlus (MIT),
+  // which recorded a live `git push` replaying twelve times behind one error.
+  it("tells the model when the same call has been sent three times unchanged", async () => {
+    scripted.result = null;
+    scripted.texts = [];
+    scripted.queue = [{ fullText: "```bash\nls -la\n```" }, { fullText: "Done." }];
+    const pool = new SessionPool();
+    const messages: any[] = [{ role: "user", content: `look ${Math.random()}` }];
+    const first = await ask(messages, pool);
+    // The harness replays the identical call, as a stuck one does.
+    for (let i = 0; i < 3; i++) {
+      messages.push({ role: "assistant", content: null, tool_calls: first.tool_calls });
+      messages.push({ role: "tool", tool_call_id: first.tool_calls[0].id, content: "same output" });
+    }
+    await ask(messages, pool);
+    expect(scripted.texts[1]).toContain("already been sent 3 times");
+    expect(scripted.texts[1]).toContain("ls -la");
+    // M365_NO_LOOP_NOTE=1 leaves the turn exactly as it was.
+    process.env.M365_NO_LOOP_NOTE = "1";
+    try {
+      await ask(messages, pool);
+      expect(scripted.texts[0]).not.toContain("already been sent");
+    } finally {
+      delete process.env.M365_NO_LOOP_NOTE;
+    }
+    scripted.queue = [];
+  });
+
   it("names a follow-up tool result after the call that produced it", async () => {
     scripted.result = null;
     scripted.texts = [];
