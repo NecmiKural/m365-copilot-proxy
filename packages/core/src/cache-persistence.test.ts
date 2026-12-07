@@ -3,10 +3,6 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-// These tests import the real persistence callers, which is slow on a loaded Windows
-// box: the 5 s default timed out once under a full parallel run (S55).
-vi.setConfig({ testTimeout: 20_000 });
-
 // Only the identity provider is synthetic. Persistence and auth callers are real.
 const identity = vi.hoisted(() => ({ fail: false, serializations: 0 }));
 vi.mock("@azure/msal-node", () => ({
