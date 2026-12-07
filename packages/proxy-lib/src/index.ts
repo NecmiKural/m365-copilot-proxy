@@ -8,6 +8,7 @@ import { RequestBodyError, readRequestText } from "./request-body.js";
 export { SessionPool, handleChatCompletion } from "./handler.js";
 export { RequestBodyError, readRequestJson } from "./request-body.js";
 export { ImageGenerationRequest, handleImageGeneration, orientationForSize } from "./images.js";
+export { CALL_LOOP_THRESHOLD, callLoopKey, callLoopNote } from "./repeat.js";
 export { ChatCompletionRequest, ChatMessage, ToolCall, ToolDefinition } from "./schemas.js";
 export {
   isAgentHarnessUserAgent,
