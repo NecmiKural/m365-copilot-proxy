@@ -73,3 +73,22 @@ export function collapseExactRepeatedToolReply<T extends { function: { name: str
   }
   return text;
 }
+
+/**
+ * A shell call that cannot advance anything: `true`, `false`, a bare `:`, a comment,
+ * or `echo` of some words — possibly several of those joined by `;`, `&&`, `||` or a
+ * newline. A client runs it, sees a clean exit, and the turn closes as if work had
+ * been done, which is how "echo done" ends up standing in for the task.
+ */
+export function isNoOpShellCommand(command: string): boolean {
+  const parts = command
+    .split(/\s*(?:\r?\n|;|&&|\|\|)\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  return parts.every((part) =>
+    /^(?:true|false|:)$/i.test(part) ||
+    /^echo(?:\s+(?:"(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_.,:/@%+=~-]+))*\s*$/.test(part) ||
+    /^#/.test(part),
+  );
+}

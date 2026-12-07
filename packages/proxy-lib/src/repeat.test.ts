@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callLoopKey, callLoopNote, collapseExactRepeatedToolReply } from "./repeat.js";
+import { callLoopKey, callLoopNote, collapseExactRepeatedToolReply, isNoOpShellCommand } from "./repeat.js";
 
 const call = (name: string, args: string) => ({ role: "assistant", tool_calls: [{ function: { name, arguments: args } }] });
 const result = () => ({ role: "tool" });
@@ -120,5 +120,19 @@ describe("collapseExactRepeatedToolReply", () => {
   it("only collapses when the half is a call to a tool this request offered", () => {
     expect(collapseExactRepeatedToolReply(`${call}${call}`, [{ function: { name: "read_file" } }])).toBe(`${call}${call}`);
     expect(collapseExactRepeatedToolReply(`${call}${call}`, undefined)).toBe(`${call}${call}`);
+  });
+});
+
+describe("isNoOpShellCommand", () => {
+  it("recognises calls that do nothing", () => {
+    for (const command of ["true", "false", ":", "echo", "echo done", 'echo "all set"', "echo done && true", "echo a; echo b", "true\necho done", "# nothing to do"]) {
+      expect(isNoOpShellCommand(command), command).toBe(true);
+    }
+  });
+
+  it("leaves real commands alone", () => {
+    for (const command of ["ls -la", "echo hi > out.txt", "pytest -q", "git status", "printf '%s' x | wc -c", "npm test && echo done", ""]) {
+      expect(isNoOpShellCommand(command), command).toBe(false);
+    }
   });
 });
